@@ -1,0 +1,40 @@
+"""Checks the import rules in CLAUDE.md by reading the source, without running it."""
+
+import ast
+from pathlib import Path
+
+import pytest
+
+import offdiagonal
+
+PACKAGE = Path(offdiagonal.__file__).parent
+
+
+def imported_modules(source: str) -> set[str]:
+    """Top-level names of every absolute import, including ones inside functions."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            found.add(node.module.split(".")[0])
+    return found
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["import mcp", "import mcp.server", "from mcp.server import apps", "def f():\n    import mcp"],
+)
+def test_every_import_style_is_detected(source: str) -> None:
+    assert "mcp" in imported_modules(source)
+
+
+def test_core_never_imports_mcp() -> None:
+    files = list((PACKAGE / "core").rglob("*.py"))
+    assert files
+    offenders = [
+        path.relative_to(PACKAGE).as_posix()
+        for path in files
+        if imported_modules(path.read_text("utf-8")) & {"mcp", "mcp_types"}
+    ]
+    assert offenders == []
