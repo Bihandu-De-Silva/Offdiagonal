@@ -6,21 +6,37 @@
     <title>Offdiagonal</title>
   </head>
   <body>
-    <main data-state="loading">
-      <p id="numbers" role="status">Loading the map…</p>
+    <main data-state="loading" data-large="false">
+      <div id="top">
+        <p id="numbers" role="status">Loading the map…</p>
+        <button id="fullscreen" type="button">Open map</button>
+        <div id="toolbar">
+          <label>
+            Colour by
+            <select id="colour-by">
+              <option value="y_true">true label</option>
+              <option value="y_pred">predicted label</option>
+            </select>
+          </label>
+          <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+          <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+          <button id="reset" type="button">Reset</button>
+          <button id="select" type="button" disabled>Select the middle square</button>
+          <button id="ask" type="button" disabled>Ask about it</button>
+        </div>
+      </div>
+      <div id="outcome" role="status"></div>
       <div id="map">
         <canvas role="img" aria-label="Map of the rows. Similar texts sit close together."></canvas>
       </div>
-      <p id="key" hidden>
-        <span><i class="mark error"></i> error</span>
-        <span><i class="mark correct"></i> <span id="correct-label"></span></span>
-      </p>
-      <div id="actions">
-        <button id="select" type="button" disabled>Select the middle square</button>
-        <button id="ask" type="button" disabled>Ask about it</button>
-        <button id="fullscreen" type="button" disabled>Open fullscreen</button>
+      <div id="key" hidden>
+        <ul id="legend" aria-label="Errors by label. Press one to highlight it."></ul>
+        <p>
+          <span><i class="disc"></i> error</span>
+          <span><i class="ring"></i> <span id="correct-label"></span></span>
+        </p>
       </div>
-      <div id="outcome" role="status"></div>
+      <p id="notes">Distances on this map are approximate. Showing the explore half only.</p>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

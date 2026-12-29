@@ -3,7 +3,14 @@
   --surface: #ffffff;
   --ink: #191919;
   --ink-soft: #666666;
-  --error: #dc3c3d;
+  --group-1: #257de0;
+  --group-2: #f47230;
+  --group-3: #00b894;
+  --group-4: #f2a600;
+  --group-5: #ee7fac;
+  --group-6: #008a17;
+  --group-7: #6a4ce2;
+  --group-8: #ec4647;
 }
 
 /* The host's choice (data-theme) wins over the system's. */
@@ -12,7 +19,14 @@
     --surface: #191919;
     --ink: #efefef;
     --ink-soft: #9c9c9c;
-    --error: #eb6263;
+    --group-1: #338ced;
+    --group-2: #e76624;
+    --group-3: #00a888;
+    --group-4: #d28e05;
+    --group-5: #e24d8b;
+    --group-6: #0aac23;
+    --group-7: #9887ef;
+    --group-8: #eb6263;
   }
 }
 
@@ -20,7 +34,14 @@
   --surface: #191919;
   --ink: #efefef;
   --ink-soft: #9c9c9c;
-  --error: #eb6263;
+  --group-1: #338ced;
+  --group-2: #e76624;
+  --group-3: #00a888;
+  --group-4: #d28e05;
+  --group-5: #e24d8b;
+  --group-6: #0aac23;
+  --group-7: #9887ef;
+  --group-8: #eb6263;
 }
 
 body {
@@ -36,7 +57,8 @@ p {
 }
 
 main {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
 }
 
@@ -44,13 +66,57 @@ main {
   height: 360px;
 }
 
+[data-large="true"] {
+  box-sizing: border-box;
+  height: calc(100dvh - 24px); /* the screen without the body's padding */
+  min-height: 420px;
+}
+
+[data-large="true"] #map {
+  flex: 1;
+  min-height: 0;
+}
+
+[data-large="true"] #fullscreen,
+[data-large="false"] #toolbar {
+  display: none;
+}
+
+#top,
+#toolbar,
+#legend,
+#key p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+#top {
+  justify-content: space-between;
+}
+
+#outcome:not(:has(p:not(:empty))) {
+  display: none;
+}
+
 canvas {
   display: block;
   width: 100%;
   height: 100%;
   border-radius: 8px;
+  cursor: grab;
   background: var(--color-background-primary, var(--surface));
   color: var(--color-text-secondary, var(--ink-soft));
+}
+
+canvas:active {
+  cursor: grabbing;
+}
+
+/* Without this, a finger on the map would scroll the page instead of moving the map. */
+[data-large="true"] canvas {
+  touch-action: none;
 }
 
 [data-state="loading"] canvas {
@@ -74,37 +140,73 @@ canvas {
   }
 }
 
-#key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
+#key,
+#notes {
   color: var(--color-text-secondary, var(--ink-soft));
+  font-size: 13px;
 }
 
 #key[hidden] {
   display: none;
 }
 
-.mark {
+#legend {
+  margin: 0 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+#key p {
+  gap: 4px 16px;
+}
+
+.disc,
+.ring {
   display: inline-block;
   box-sizing: border-box;
   border-radius: 50%;
 }
 
-.mark.error {
-  width: 8px;
-  height: 8px;
-  background: var(--error);
+.disc {
+  width: 9px;
+  height: 9px;
+  background: var(--color-text-secondary, var(--ink-soft));
 }
 
-.mark.correct {
+.ring {
   width: 6px;
   height: 6px;
   border: 1px solid;
 }
 
-button {
-  margin: 0 8px 0 0;
-  padding: 6px 12px;
+button,
+select {
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, currentcolor 30%, transparent);
+  border-radius: 6px;
+  background: var(--color-background-primary, var(--surface));
+  color: inherit;
   font: inherit;
+}
+
+button:enabled {
+  cursor: pointer;
+}
+
+button:enabled:hover {
+  background: color-mix(in srgb, currentcolor 8%, transparent);
+}
+
+button:disabled {
+  opacity: 0.5;
+}
+
+#legend button {
+  padding: 1px 8px;
+  border-color: transparent;
+}
+
+#legend button[aria-pressed="true"] {
+  border-color: currentcolor;
+  color: var(--color-text-primary, var(--ink));
 }

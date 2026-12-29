@@ -26,7 +26,7 @@ type CallResult = Awaited<ReturnType<typeof app.callServerTool>>;
 export type Handlers = {
   onRun: (runId: string) => void;
   onFailure: (reason: string) => void;
-  /** The theme, colours or size of the view may have changed. */
+  /** The theme, colours or display mode may have changed. */
   onContext: () => void;
 };
 
@@ -63,6 +63,17 @@ export async function connect({ onRun, onFailure, onContext }: Handlers): Promis
   await app.connect();
   applyContext(app.getHostContext());
   onContext();
+}
+
+/**
+ * Whether to show the full set of controls: in fullscreen, and in a chat app that has none.
+ *
+ * Otherwise the view is a small preview in the chat, with one button to open it.
+ */
+export function isLarge(): boolean {
+  const context = app.getHostContext();
+  const canGrow = context?.availableDisplayModes?.includes("fullscreen") ?? false;
+  return context?.displayMode === "fullscreen" || !canGrow;
 }
 
 async function callTool(name: string, input: Record<string, unknown>): Promise<unknown> {
@@ -103,7 +114,7 @@ export async function askAbout(saved: Saved): Promise<void> {
   if (result.isError) throw new Error("The host did not post the message.");
 }
 
-/** Returns the mode the host actually switched to, which may not be the one asked for. */
-export async function openFullscreen(): Promise<string> {
-  return (await app.requestDisplayMode({ mode: "fullscreen" })).mode;
+/** Returns whether the host did it. It may refuse. */
+export async function openFullscreen(): Promise<boolean> {
+  return (await app.requestDisplayMode({ mode: "fullscreen" })).mode === "fullscreen";
 }

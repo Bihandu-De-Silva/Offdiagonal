@@ -1,44 +1,70 @@
 import { expect, test } from "vitest";
+import { groupLabels } from "./groups";
 import type { Points } from "./points";
 import { drawMap } from "./render";
+import { wholeMap, zoomAt, type View } from "./transform";
 
-const COLOURS = { surface: "white", correct: "grey", error: "red" };
+const COLOURS = { surface: "white", neutral: "grey", groups: ["blue", "orange"] };
+
+// An error with true label 0, an error with true label 1, and a correct row.
+const POINTS: Points = {
+  x: [1000, 2000, 3000],
+  y: [1000, 2000, 3000],
+  error: [1, 1, 0],
+  y_true: [0, 1, 0],
+  y_pred: [1, 0, 0],
+  cluster: [0, 0, 0],
+  labels: ["a", "b"],
+  n_rows: 3,
+  n_errors: 2,
+};
 
 /** jsdom has no canvas, so this records the circles instead of drawing them. */
-function record(points: Partial<Points>) {
-  const circles: { x: number; y: number; radius: number; solid: boolean }[] = [];
-  let path: typeof circles = [];
+function record({ view = wholeMap(600, 400), highlighted = undefined as number | undefined } = {}) {
+  type Circle = { radius: number; fill: string | undefined; alpha: number };
+  const circles: Circle[] = [];
+  let path: Circle[] = [];
   const context = {
+    globalAlpha: 1,
+    fillStyle: "",
     beginPath: () => (path = []),
     moveTo: () => undefined,
     fillRect: () => undefined,
-    arc: (x: number, y: number, radius: number) => {
-      const circle = { x, y, radius, solid: false };
+    arc: (_x: number, _y: number, radius: number) => {
+      const circle: Circle = { radius, fill: undefined, alpha: 0 };
       path.push(circle);
       circles.push(circle);
     },
-    fill: () => path.forEach((circle) => (circle.solid = true)),
-    stroke: () => undefined,
+    fill: () => path.forEach((circle) => (circle.fill = context.fillStyle)),
+    stroke: () => path.forEach((circle) => (circle.alpha = context.globalAlpha)),
   };
-  const size = { width: 600, height: 400 };
-  drawMap(context as unknown as CanvasRenderingContext2D, size, points as Points, COLOURS);
+  const look = { colourBy: "y_true" as const, grouping: groupLabels(POINTS, "y_true"), highlighted };
+  drawMap(context as unknown as CanvasRenderingContext2D, view, POINTS, look, COLOURS);
   return circles;
 }
 
-test("errors are larger, solid and on top of the correct rows", () => {
-  const [first, second] = record({ x: [10, 10], y: [10, 10], error: [1, 0] });
-  expect(first?.solid).toBe(false);
-  expect(second?.solid).toBe(true);
-  expect(second?.radius).toBeGreaterThan(first?.radius ?? 0);
+test("without colour, errors still differ: larger, solid and on top", () => {
+  const [correct, ...errors] = record();
+  expect(correct?.fill).toBeUndefined();
+  expect(errors).toHaveLength(2);
+  for (const error of errors) {
+    expect(error.fill).toBeDefined();
+    expect(error.radius).toBeGreaterThan(correct?.radius ?? Infinity);
+  }
 });
 
-test("the whole map fits and is not stretched", () => {
-  const [start, end] = record({ x: [0, 4095], y: [0, 4095], error: [1, 1] });
-  if (!start || !end) throw new Error("nothing was drawn");
-  expect(end.x - start.x).toBeCloseTo(end.y - start.y);
-  for (const { x, y, radius } of [start, end]) {
-    expect(Math.min(x, y)).toBeGreaterThan(radius);
-    expect(x).toBeLessThan(600 - radius);
-    expect(y).toBeLessThan(400 - radius);
-  }
+test("errors get the colour of their label", () => {
+  expect(record().map((circle) => circle.fill)).toEqual([undefined, "blue", "orange"]);
+});
+
+test("highlighting a group fades the others and draws it last", () => {
+  const [, faded, highlighted] = record({ highlighted: 0 });
+  expect(highlighted).toMatchObject({ fill: "blue", alpha: 1 });
+  expect(faded?.fill).toBe("orange");
+  expect(faded?.alpha).toBeLessThan(0.2);
+});
+
+test("points outside the screen are skipped", () => {
+  const zoomedIn: View = { ...zoomAt(wholeMap(600, 400), { x: 0, y: 0 }, 30), x: 2000, y: 2000 };
+  expect(record({ view: zoomedIn })).toHaveLength(1);
 });

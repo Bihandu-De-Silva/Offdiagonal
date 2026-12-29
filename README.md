@@ -141,6 +141,8 @@ npm ci
 npm run build
 ```
  
+**Open map** shows it in a larger view. Scroll to zoom, drag to move, and press a label under the map to highlight its errors. Solid dots are errors and small rings are correct predictions.
+ 
 Restart the chat app after each new build, because the server reads the view when it starts.
  
 Check the Python package, from the repository root:
