@@ -1,0 +1,334 @@
+"""Runs and selections on disk: one SQLite database, plus a folder of files per run (section 5.2).
+
+Several server processes can use one data folder at once, so nothing is kept in memory. Every
+operation opens its own connection and closes it again.
+"""
+
+import json
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import time
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path, PureWindowsPath
+from typing import Any, Literal
+
+import numpy as np
+from numpy.typing import NDArray
+from platformdirs import user_data_path
+
+BUSY_TIMEOUT_SECONDS = 5  # how long a connection waits for another process to finish writing
+RUN_ID = re.compile(r"run_[0-9a-f]{16}")
+
+RunStatus = Literal["queued", "running", "ready", "failed", "cancelled", "interrupted"]
+Origin = Literal["view", "agent"]
+JsonObject = dict[str, Any]
+
+# Migration number N takes a database from version N-1 to N. Each ends by recording its number.
+# Once released, never edit one: people's databases have already run it. Add another instead.
+MIGRATIONS = (
+    """
+    CREATE TABLE runs (
+      run_id        TEXT PRIMARY KEY,
+      name          TEXT NOT NULL,
+      source_name   TEXT NOT NULL,              -- file name only, not the full path
+      source_sha256 TEXT NOT NULL,
+      config_json   TEXT NOT NULL,              -- seed, embedder, versions
+      status        TEXT NOT NULL CHECK (status IN
+                    ('queued','running','ready','failed','cancelled','interrupted')),
+      stage         TEXT,
+      progress      REAL NOT NULL DEFAULT 0,
+      error_code    TEXT,
+      error_message TEXT,
+      worker_pid    INTEGER,
+      heartbeat_at  TEXT,
+      n_rows        INTEGER,
+      n_errors      INTEGER,
+      created_at    TEXT NOT NULL
+    );
+
+    CREATE TABLE selections (
+      selection_id TEXT PRIMARY KEY,
+      seq          INTEGER NOT NULL,            -- decides what "latest" means
+      run_id       TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+      region_json  TEXT NOT NULL,               -- polygon, cluster or rule
+      origin       TEXT NOT NULL CHECK (origin IN ('view','agent')),
+      n_rows       INTEGER NOT NULL,            -- explore half only
+      n_errors     INTEGER NOT NULL,
+      created_at   TEXT NOT NULL,
+      UNIQUE (run_id, seq)
+    );
+
+    CREATE TABLE tests (                        -- the ledger: rows are only ever added
+      test_id      TEXT PRIMARY KEY,
+      run_id       TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+      statement    TEXT NOT NULL,
+      rule_json    TEXT NOT NULL,               -- canonical form
+      rule_sha256  TEXT NOT NULL,
+      n_in         INTEGER NOT NULL,
+      err_in       INTEGER NOT NULL,
+      n_out        INTEGER NOT NULL,
+      err_out      INTEGER NOT NULL,
+      p_value      REAL NOT NULL,
+      created_at   TEXT NOT NULL,
+      UNIQUE (run_id, rule_sha256)              -- asking twice is not a new test
+    );
+
+    CREATE TABLE failure_modes (
+      mode_id     TEXT PRIMARY KEY,
+      run_id      TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+      test_id     TEXT REFERENCES tests(test_id),
+      name        TEXT NOT NULL,
+      notes       TEXT NOT NULL DEFAULT '',
+      severity    TEXT NOT NULL CHECK (severity IN ('low','medium','high')),
+      status      TEXT NOT NULL CHECK (status IN ('proposed','confirmed')),
+      created_at  TEXT NOT NULL,
+      updated_at  TEXT NOT NULL,
+      UNIQUE (run_id, name)
+    );
+
+    PRAGMA user_version = 1;
+    """,
+)
+
+
+class NotFoundError(LookupError):
+    """The run or selection does not exist, or the selection belongs to another run."""
+
+
+class NewerDatabaseError(RuntimeError):
+    """The database was written by a later version of Offdiagonal."""
+
+
+@dataclass(frozen=True)
+class Run:
+    run_id: str
+    name: str
+    source_name: str
+    source_sha256: str
+    config: JsonObject
+    status: RunStatus
+    stage: str | None
+    progress: float
+    error_code: str | None
+    error_message: str | None
+    worker_pid: int | None
+    heartbeat_at: str | None
+    n_rows: int | None
+    n_errors: int | None
+    created_at: str
+
+
+@dataclass(frozen=True)
+class Selection:
+    selection_id: str
+    seq: int
+    run_id: str
+    region: JsonObject
+    origin: Origin
+    n_rows: int
+    n_errors: int
+    created_at: str
+
+
+def data_folder() -> Path:
+    home = os.environ.get("OFFDIAGONAL_HOME")
+    return Path(home) if home else user_data_path("offdiagonal", appauthor=False)
+
+
+class Store:
+    """All saved state. The object itself only remembers where the data folder is."""
+
+    def __init__(self, folder: Path | None = None) -> None:
+        self.folder = folder or data_folder()
+        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._runs = self.folder / "runs"
+        self._runs.mkdir(mode=0o700, exist_ok=True)
+        self._database = self.folder / "offdiagonal.db"
+        self._database.touch(mode=0o600)  # SQLite would create it readable by other users
+        self._migrate()
+
+    @contextmanager
+    def connect(self) -> Generator[sqlite3.Connection]:
+        """Open a connection with the settings that SQLite does not remember between them."""
+        # autocommit=True means Python never opens a transaction behind our back: see _write.
+        connection = sqlite3.connect(self._database, timeout=BUSY_TIMEOUT_SECONDS, autocommit=True)
+        try:
+            connection.row_factory = sqlite3.Row
+            _use_write_ahead_log(connection)
+            connection.execute("PRAGMA foreign_keys = ON")
+            yield connection
+        finally:
+            connection.close()
+
+    @contextmanager
+    def _write(self) -> Generator[sqlite3.Connection]:
+        """A transaction that takes the write lock first, and undoes everything on an error.
+
+        A plain BEGIN takes the lock only at the first write. By then another process may have
+        changed what we read, and SQLite fails at once instead of waiting.
+        """
+        with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                yield connection
+                connection.execute("COMMIT")
+            except BaseException:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                raise
+
+    def _migrate(self) -> None:
+        with self.connect() as connection:
+            version = _schema_version(connection)
+        if version > len(MIGRATIONS):
+            raise NewerDatabaseError(
+                "The data folder was used by a newer version of Offdiagonal. Update Offdiagonal, "
+                "or set OFFDIAGONAL_HOME to a different folder."
+            )
+        if version == len(MIGRATIONS):
+            return
+        with self._write() as connection:
+            # Read the version again: another process may have migrated while we waited.
+            for script in MIGRATIONS[_schema_version(connection) :]:
+                connection.executescript(script)
+
+    def create_run(self, name: str, source: str, source_sha256: str, config: JsonObject) -> Run:
+        """Add a queued run and its folder. Only the file name of the source is kept."""
+        run_id = f"run_{secrets.token_hex(8)}"
+        source_name = PureWindowsPath(source).name  # understands both / and \
+        folder = self.run_folder(run_id)
+        folder.mkdir(mode=0o700)
+        try:
+            with self._write() as connection:
+                row = connection.execute(
+                    "INSERT INTO runs (run_id, name, source_name, source_sha256, config_json,"
+                    " status, created_at) VALUES (?, ?, ?, ?, ?, 'queued', ?) RETURNING *",
+                    (run_id, name, source_name, source_sha256, json.dumps(config), _now()),
+                ).fetchone()
+        except BaseException:
+            folder.rmdir()
+            raise
+        return _run(row)
+
+    def get_run(self, run_id: str) -> Run:
+        with self.connect() as connection:
+            row = connection.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+        if row is None:
+            raise NotFoundError(f"No such run: {run_id}")
+        return _run(row)
+
+    def list_runs(self) -> list[Run]:
+        """Every run, newest first."""
+        with self.connect() as connection:
+            rows = connection.execute("SELECT * FROM runs ORDER BY rowid DESC").fetchall()
+        return [_run(row) for row in rows]
+
+    def delete_run(self, run_id: str) -> None:
+        """Delete a run, everything recorded about it, and its files."""
+        with self._write() as connection:
+            deleted = connection.execute("DELETE FROM runs WHERE run_id = ?", (run_id,)).rowcount
+            if not deleted:
+                raise NotFoundError(f"No such run: {run_id}")
+            # Inside the transaction, so if a file can't be deleted (on Windows, because it is
+            # open), the run stays listed and can be deleted again. No data is left unlisted.
+            folder = self.run_folder(run_id)
+            if folder.exists():
+                shutil.rmtree(folder)
+
+    def create_selection(
+        self, run_id: str, region: JsonObject, origin: Origin, n_rows: int, n_errors: int
+    ) -> Selection:
+        """Save a selection. It becomes the run's latest."""
+        with self._write() as connection:
+            if not connection.execute("SELECT 1 FROM runs WHERE run_id = ?", (run_id,)).fetchone():
+                raise NotFoundError(f"No such run: {run_id}")
+            # Safe only because we hold the write lock: nobody else can take this number.
+            (seq,) = connection.execute(
+                "SELECT COALESCE(MAX(seq), 0) + 1 FROM selections WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            selection_id = f"sel_{secrets.token_hex(8)}"
+            row = connection.execute(
+                "INSERT INTO selections VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
+                (selection_id, seq, run_id, json.dumps(region), origin, n_rows, n_errors, _now()),
+            ).fetchone()
+        return _selection(row)
+
+    def get_selection(self, run_id: str, selection_id: str = "latest") -> Selection:
+        with self.connect() as connection:
+            if selection_id == "latest":
+                row = connection.execute(
+                    "SELECT * FROM selections WHERE run_id = ? ORDER BY seq DESC LIMIT 1",
+                    (run_id,),
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    "SELECT * FROM selections WHERE run_id = ? AND selection_id = ?",
+                    (run_id, selection_id),
+                ).fetchone()
+        if row is None:
+            raise NotFoundError(f"No such selection in {run_id}: {selection_id}")
+        return _selection(row)
+
+    def run_folder(self, run_id: str) -> Path:
+        # Run IDs arrive from the agent and the view, so "../.." must never become a path.
+        if not RUN_ID.fullmatch(run_id):
+            raise NotFoundError(f"No such run: {run_id}")
+        return self._runs / run_id
+
+    def save_arrays(self, run_id: str, name: str, arrays: Mapping[str, NDArray[Any]]) -> None:
+        """Write arrays to <name>.npz in the run's folder."""
+        folder = self.run_folder(run_id)
+        # Write elsewhere and rename, so another process never reads a half-written file.
+        temporary = folder / f"{name}.{secrets.token_hex(4)}.tmp"
+        try:
+            with temporary.open("xb") as file:
+                np.savez(file, allow_pickle=False, **arrays)
+            temporary.replace(folder / f"{name}.npz")
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def load_arrays(self, run_id: str, name: str) -> dict[str, NDArray[Any]]:
+        # A pickled object can run code when it is loaded, so NumPy must refuse them.
+        with np.load(self.run_folder(run_id) / f"{name}.npz", allow_pickle=False) as file:
+            return dict(file)
+
+
+def _use_write_ahead_log(connection: sqlite3.Connection) -> None:
+    """Let others read while one process writes.
+
+    The first switch on a new database is the one step that ignores the busy timeout and can
+    fail at once. Chat hosts may start two servers together, so wait and retry here instead.
+    """
+    deadline = time.monotonic() + BUSY_TIMEOUT_SECONDS
+    while True:
+        try:
+            connection.execute("PRAGMA journal_mode = WAL")
+            return
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_BUSY or time.monotonic() > deadline:
+                raise
+            time.sleep(0.01)
+
+
+def _schema_version(connection: sqlite3.Connection) -> int:
+    return connection.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _run(row: sqlite3.Row) -> Run:
+    values = dict(row)
+    return Run(config=json.loads(values.pop("config_json")), **values)
+
+
+def _selection(row: sqlite3.Row) -> Selection:
+    values = dict(row)
+    return Selection(region=json.loads(values.pop("region_json")), **values)

@@ -19,3 +19,5 @@ src/offdiagonal/static/map.html
 .idea/
 .vscode/
 .DS_Store
+
+graphify-out/
