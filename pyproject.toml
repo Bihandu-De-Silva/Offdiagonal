@@ -8,7 +8,11 @@ license-files = ["LICENSE"]
 authors = [{ name = "Bihandu De Silva" }]
 requires-python = ">=3.12"
 # Each issue adds the libraries it is the first to use.
-dependencies = []
+dependencies = [
+    "mcp==2.4.1",
+    "numpy>=2.6.0",
+    "platformdirs>=4.16.0",
+]
 
 [project.scripts]
 offdiagonal = "offdiagonal.cli:main"
@@ -22,6 +26,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/offdiagonal"]
+artifacts = ["src/offdiagonal/static/map.html"] # built from view/ and not in git
 
 [dependency-groups]
 dev = ["pyright", "pytest", "ruff"]

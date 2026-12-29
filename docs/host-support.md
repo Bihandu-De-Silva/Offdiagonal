@@ -1,0 +1,39 @@
+# Host support
+
+Which chat hosts can show the view, and what they let it do. Checked by hand, because hosts change without notice.
+
+| | MCP Inspector | Claude Desktop |
+|---|---|---|
+| Date | 2026-12-29 | 2026-12-29 |
+| Host version | 2.21.0 | 20.3155.2.0. Calls itself "Claude 1.0.0" to the view and "local-agent-mode-offdiagonal 1.0.0" to the server |
+| Operating system | Linux, Chrome | Windows 11 |
+| Connected through | command line | `claude_desktop_config.json` (location below) |
+| Protocol version | 2025-11-25 (its default) | 2025-11-25, not the current 2026-07-28 |
+| View shows "connected" | yes | yes |
+| Button saves a selection | yes | yes, 122 rows and 9 errors |
+| Agent reports the row count | has no agent | yes, the same numbers |
+| Context updates | no | yes. The view reported "The agent's context was updated" |
+| Posting messages | yes, though it doesn't declare it | yes, "Ask about it" started a new agent turn |
+| Fullscreen | yes | yes, as a side panel. The view seems to reload and forget the selection |
+| Elicitation | not checked | not declared, so `save_failure_mode` fell back to "proposed" as designed |
+
+**Declared and working are different things.** The view lists what the host declares. Press each button to find out what works.
+
+**Where Claude Desktop keeps its config.** The packaged Windows app checked here reads `C:\Users\<user>\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\claude_desktop_config.json`, not `%APPDATA%\Claude`. Quit the app from the system tray and reopen it after a change. Closing the window is not enough.
+
+**Selections and reloads in Claude Desktop.** Each press of the button saves a new selection (`sel_1`, then `sel_2`). The view seems to reload when it moves to the side panel and forgets the selection, although the server still has it. Restoring it is part of issue 32. Claude Desktop does not offer saved view state, so load the latest selection from the server.
+
+## What this means for the build
+
+1. The map renders in Claude Desktop, which was the main risk in issue 02. Its checks are complete, so M1 can start.
+2. Claude Desktop declares no elicitation, so confirming a failure mode must never depend on it. The fallback to "proposed" works and must stay.
+3. Claude Desktop speaks the older protocol version. Test both versions, and avoid features that exist only in the newest.
+
+## How to check a host
+
+1. Ask: "Open the error map". The view should say "connected to", then the host's name and version.
+2. Press **Select the middle square**. It should report 122 rows and 9 errors, and say whether the agent's context was updated.
+3. Ask: "What did I select?" The agent should report the same numbers.
+4. Press **Ask about it**, then **Open fullscreen**. Each says what happened.
+5. Ask: "Save a failure mode called Short tickets". A host with elicitation shows a form. Without it, the status is "proposed".
+6. Ask: "Report the host" for the protocol version.
