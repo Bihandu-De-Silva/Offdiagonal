@@ -101,6 +101,10 @@ class NotFoundError(LookupError):
     """The run or selection does not exist, or the selection belongs to another run."""
 
 
+class SplitExistsError(RuntimeError):
+    """The run already has a split, and a run's split must never change."""
+
+
 class NewerDatabaseError(RuntimeError):
     """The database was written by a later version of Offdiagonal."""
 
@@ -134,6 +138,12 @@ class Selection:
     n_rows: int
     n_errors: int
     created_at: str
+
+
+@dataclass(frozen=True)
+class Split:
+    seed: int
+    confirm: NDArray[np.bool_]  # one value per row: False is the explore half
 
 
 def data_folder() -> Path:
@@ -274,6 +284,24 @@ class Store:
         if row is None:
             raise NotFoundError(f"No such selection in {run_id}: {selection_id}")
         return _selection(row)
+
+    def save_split(self, run_id: str, split: Split) -> None:
+        """Save which half each row is in. This works once per run.
+
+        A second split would move rows that someone has already seen into the confirm half.
+        """
+        # The write lock is not for the database: it stops two processes both finding no split.
+        with self._write() as connection:
+            if not connection.execute("SELECT 1 FROM runs WHERE run_id = ?", (run_id,)).fetchone():
+                raise NotFoundError(f"No such run: {run_id}")
+            if (self.run_folder(run_id) / "split.npz").exists():
+                raise SplitExistsError(f"{run_id} already has a split")
+            arrays = {"seed": np.array(split.seed, dtype=np.int64), "confirm": split.confirm}
+            self.save_arrays(run_id, "split", arrays)
+
+    def load_split(self, run_id: str) -> Split:
+        arrays = self.load_arrays(run_id, "split")
+        return Split(seed=int(arrays["seed"]), confirm=arrays["confirm"])
 
     def run_folder(self, run_id: str) -> Path:
         # Run IDs arrive from the agent and the view, so "../.." must never become a path.

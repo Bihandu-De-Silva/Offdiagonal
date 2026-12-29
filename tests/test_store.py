@@ -7,7 +7,15 @@ import numpy as np
 import pytest
 
 from offdiagonal.core import store as store_module
-from offdiagonal.core.store import MIGRATIONS, NewerDatabaseError, NotFoundError, Run, Store
+from offdiagonal.core.store import (
+    MIGRATIONS,
+    NewerDatabaseError,
+    NotFoundError,
+    Run,
+    Split,
+    SplitExistsError,
+    Store,
+)
 
 TRIANGLE = {"kind": "polygon", "points": [[0, 0], [10, 0], [0, 10]]}
 
@@ -252,3 +260,19 @@ def test_pickled_objects_are_refused(store: Store, run: Run) -> None:
     np.savez(store.run_folder(run.run_id) / "coords.npz", xy=objects)
     with pytest.raises(ValueError, match="allow_pickle"):
         store.load_arrays(run.run_id, "coords")
+
+
+def test_a_split_is_kept_with_its_run_and_cannot_be_replaced(store: Store, run: Run) -> None:
+    confirm = np.array([True, False, True])
+    store.save_split(run.run_id, Split(seed=7, confirm=confirm))
+    with pytest.raises(SplitExistsError):
+        store.save_split(run.run_id, Split(seed=8, confirm=~confirm))
+
+    saved = Store(store.folder).load_split(run.run_id)
+    assert (saved.seed, saved.confirm.tolist()) == (7, [True, False, True])
+    assert saved.confirm.dtype == np.bool_
+
+
+def test_a_split_needs_an_existing_run(store: Store) -> None:
+    with pytest.raises(NotFoundError):
+        store.save_split("run_0000000000000000", Split(seed=0, confirm=np.array([True])))

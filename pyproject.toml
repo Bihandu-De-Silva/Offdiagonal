@@ -29,7 +29,7 @@ packages = ["src/offdiagonal"]
 artifacts = ["src/offdiagonal/static/map.html"] # built from view/ and not in git
 
 [dependency-groups]
-dev = ["pyright", "pytest", "ruff"]
+dev = ["hypothesis", "pyright", "pytest", "ruff"]
 
 [tool.ruff]
 line-length = 100
