@@ -6,11 +6,16 @@ patterns are real and can check whether Offdiagonal finds them.
 """
 
 import csv
+import hashlib
+import io
 import json
 import random
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from importlib.metadata import version
 from pathlib import Path
+
+from offdiagonal.core.store import Run, Store
 
 N_ROWS = 3000
 GROUP_ROWS = 120  # about 60 in the confirm half, enough to detect these error rates
@@ -331,18 +336,47 @@ def generate(seed: int = 0, *, planted: bool = True) -> Demo:
     return Demo(tuple(rows), Truth(seed, planted, base, groups))
 
 
+def to_csv(demo: Demo) -> str:
+    # Fixed line endings, so Windows and Linux produce identical data.
+    file = io.StringIO(newline="")
+    writer = csv.DictWriter(file, fieldnames=list(Row.__dataclass_fields__), lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(asdict(row) for row in demo.rows)
+    return file.getvalue()
+
+
 def write_demo(folder: Path, seed: int = 0, *, planted: bool = True) -> Path:
     """Write the data and its answer key to a folder, and return the path of the data."""
     demo = generate(seed, planted=planted)
     folder.mkdir(parents=True, exist_ok=True)
     data_path = folder / DATA_FILE
-    # Fixed encoding and line endings, so Windows and Linux write identical files.
-    with data_path.open("w", encoding="utf-8", newline="") as file:
-        writer = csv.DictWriter(
-            file, fieldnames=list(Row.__dataclass_fields__), lineterminator="\n"
-        )
-        writer.writeheader()
-        writer.writerows(asdict(row) for row in demo.rows)
+    data_path.write_text(to_csv(demo), encoding="utf-8", newline="")
     truth = json.dumps(asdict(demo.truth), indent=2) + "\n"
     (folder / TRUTH_FILE).write_text(truth, encoding="utf-8", newline="\n")
     return data_path
+
+
+def queue_demo_run(store: Store, seed: int = 0) -> Run:
+    """Add a run with the demo data, ready for the worker.
+
+    If the same data was already processed with the same settings, return that run instead.
+    """
+    demo = generate(seed)
+    sha256 = hashlib.sha256(to_csv(demo).encode("utf-8")).hexdigest()
+    # A different version of any of these can draw a different map.
+    packages = ("offdiagonal", "scikit-learn", "umap-learn")
+    versions = {package: version(package) for package in packages}
+    config = {"seed": seed, "embedder": "tfidf", "versions": versions}
+    if existing := store.find_ready_run(sha256, config):
+        return existing
+
+    run = store.create_run("Demo tickets", DATA_FILE, sha256, config)
+    columns = {
+        "id": [row.id for row in demo.rows],
+        "text": [row.text for row in demo.rows],
+        "y_true": [row.y_true for row in demo.rows],
+        "y_pred": [row.y_pred for row in demo.rows],
+        "meta.channel": [row.channel for row in demo.rows],
+    }
+    store.save_rows(run.run_id, columns)
+    return run

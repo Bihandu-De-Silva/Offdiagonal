@@ -251,6 +251,46 @@ def test_arrays_survive_a_round_trip(store: Store, run: Run) -> None:
     assert [path.name for path in store.run_folder(run.run_id).iterdir()] == ["coords.npz"]
 
 
+def test_rows_survive_a_round_trip_and_can_be_replaced(store: Store, run: Run) -> None:
+    rows = {"text": ["¿Dónde está?", "two\nlines"], "meta.channel": ["email", None]}
+    store.save_rows(run.run_id, rows)
+    assert store.load_rows(run.run_id) == rows
+
+    store.save_rows(run.run_id, {**rows, "cluster": [0, -1]})
+    assert store.load_rows(run.run_id) == {**rows, "cluster": [0, -1]}
+    assert [path.name for path in store.run_folder(run.run_id).iterdir()] == ["rows.parquet"]
+
+
+def test_a_run_moves_from_queued_to_ready(store: Store, run: Run) -> None:
+    running = store.set_stage(run.run_id, "embedding", 0.1)
+    assert (running.status, running.stage, running.progress) == ("running", "embedding", 0.1)
+
+    ready = store.finish_run(run.run_id, n_rows=10, n_errors=2)
+    assert (ready.status, ready.stage, ready.progress) == ("ready", None, 1)
+    assert (ready.n_rows, ready.n_errors) == (10, 2)
+    assert store.get_run(run.run_id) == ready
+
+
+def test_a_failed_run_keeps_the_stage_it_reached(store: Store, run: Run) -> None:
+    store.set_stage(run.run_id, "embedding", 0.1)
+    failed = store.fail_run(run.run_id, "INTERNAL", "It broke")
+    assert (failed.status, failed.stage) == ("failed", "embedding")
+    assert (failed.error_code, failed.error_message) == ("INTERNAL", "It broke")
+
+
+def test_updating_an_unknown_run_is_an_error(store: Store) -> None:
+    with pytest.raises(NotFoundError):
+        store.set_stage("run_0000000000000000", "embedding", 0.1)
+
+
+def test_only_a_ready_run_with_the_same_data_and_settings_is_found(store: Store, run: Run) -> None:
+    assert store.find_ready_run("abc123", {"seed": 0}) is None  # still queued
+    ready = store.finish_run(run.run_id, 1, 0)
+    assert store.find_ready_run("abc123", {"seed": 0}) == ready
+    assert store.find_ready_run("abc123", {"seed": 1}) is None
+    assert store.find_ready_run("other", {"seed": 0}) is None
+
+
 def test_pickled_objects_are_refused(store: Store, run: Run) -> None:
     objects = np.array([{"not": "a number"}], dtype=object)
     with pytest.raises(ValueError, match="allow_pickle"):

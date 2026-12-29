@@ -128,10 +128,10 @@ You need [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org/) 24.
 git clone https://github.com/Bihandu-De-Silva/offdiagonal.git
 cd offdiagonal
 uv sync
-uv run offdiagonal --help
+uv run offdiagonal demo
 ```
  
-For now, the command only prints its help and version.
+`offdiagonal demo` makes 3,000 synthetic support tickets, splits them into the two halves, places them on a map and groups similar ones. It needs no internet connection. The first run can take a minute or two, because UMAP compiles itself; later ones take seconds. The result is saved on your computer, but the chat view can't show it yet.
  
 Check the Python package, from the repository root:
  
@@ -160,9 +160,8 @@ The same checks run on every pull request, with Python on both Linux and Windows
 | `src/offdiagonal/core/` | Analysis code. It never imports MCP, and a test enforces this |
 | `src/offdiagonal/server/` | The MCP server |
 | `view/` | The map that appears in the chat |
+| `src/offdiagonal/worker.py` | The slow steps: splitting, embedding, the map and the groups |
 | `tests/` | Python tests |
- 
-The `core` and `server` folders are placeholders until the first features land.
  
 ## Licence
  

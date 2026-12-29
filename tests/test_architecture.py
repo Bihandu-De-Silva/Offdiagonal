@@ -1,6 +1,8 @@
 """Checks the import rules in CLAUDE.md by reading the source, without running it."""
 
 import ast
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -38,3 +40,23 @@ def test_core_never_imports_mcp() -> None:
         if imported_modules(path.read_text("utf-8")) & {"mcp", "mcp_types"}
     ]
     assert offenders == []
+
+
+def test_starting_the_server_does_not_load_the_slow_libraries() -> None:
+    script = (
+        "import sys, offdiagonal.server.app, offdiagonal.core.store, offdiagonal.demo;"
+        "assert not {'umap', 'numba', 'sklearn'} & set(sys.modules)"
+    )
+    subprocess.run([sys.executable, "-c", script], check=True, timeout=60)  # noqa: S603
+
+
+def test_only_the_worker_can_reach_umap() -> None:
+    sources = {
+        path.relative_to(PACKAGE).as_posix(): path.read_text("utf-8")
+        for path in PACKAGE.rglob("*.py")
+    }
+    assert [name for name, text in sources.items() if "umap" in imported_modules(text)] == [
+        "core/project.py"
+    ]
+    users = [name for name, text in sources.items() if "offdiagonal.core.project" in text]
+    assert users == ["worker.py"]

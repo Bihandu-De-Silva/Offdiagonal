@@ -4,6 +4,10 @@ Several server processes can use one data folder at once, so nothing is kept in 
 operation opens its own connection and closes it again.
 """
 
+# pyarrow ships without full type information, so its results are unknown to pyright.
+# pyright: reportUnknownMemberType=false, reportUnknownVariableType=false
+# pyright: reportUnknownArgumentType=false
+
 import json
 import os
 import re
@@ -11,14 +15,16 @@ import secrets
 import shutil
 import sqlite3
 import time
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
-from typing import Any, Literal
+from typing import IO, Any, Literal
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 from numpy.typing import NDArray
 from platformdirs import user_data_path
 
@@ -239,6 +245,44 @@ class Store:
             rows = connection.execute("SELECT * FROM runs ORDER BY rowid DESC").fetchall()
         return [_run(row) for row in rows]
 
+    def find_ready_run(self, source_sha256: str, config: JsonObject) -> Run | None:
+        """The newest finished run of the same data with the same settings, if there is one."""
+        for run in self.list_runs():
+            if (run.status, run.source_sha256, run.config) == ("ready", source_sha256, config):
+                return run
+        return None
+
+    def set_stage(self, run_id: str, stage: str, progress: float) -> Run:
+        """Record what the worker is doing now. Progress goes from 0 to 1."""
+        return self._update_run(
+            "UPDATE runs SET status = 'running', stage = ?, progress = ? WHERE run_id = ?"
+            " RETURNING *",
+            (stage, progress, run_id),
+        )
+
+    def finish_run(self, run_id: str, n_rows: int, n_errors: int) -> Run:
+        return self._update_run(
+            "UPDATE runs SET status = 'ready', stage = NULL, progress = 1, n_rows = ?,"
+            " n_errors = ? WHERE run_id = ? RETURNING *",
+            (n_rows, n_errors, run_id),
+        )
+
+    def fail_run(self, run_id: str, code: str, message: str) -> Run:
+        """Mark a run as failed. The stage stays, to show how far it got."""
+        return self._update_run(
+            "UPDATE runs SET status = 'failed', error_code = ?, error_message = ?"
+            " WHERE run_id = ? RETURNING *",
+            (code, message, run_id),
+        )
+
+    def _update_run(self, sql: str, values: tuple[str | float, ...]) -> Run:
+        """Run one of the fixed statements above. The run ID is the last value."""
+        with self._write() as connection:
+            row = connection.execute(sql, values).fetchone()
+        if row is None:
+            raise NotFoundError(f"No such run: {values[-1]}")
+        return _run(row)
+
     def delete_run(self, run_id: str) -> None:
         """Delete a run, everything recorded about it, and its files."""
         with self._write() as connection:
@@ -309,15 +353,31 @@ class Store:
             raise NotFoundError(f"No such run: {run_id}")
         return self._runs / run_id
 
+    def save_rows(self, run_id: str, columns: Mapping[str, Sequence[Any]]) -> None:
+        """Write the run's rows, replacing any earlier version. Each column is a list of values."""
+        table = pa.table(dict(columns))
+        with self._replace_file(run_id, "rows.parquet") as file:
+            pq.write_table(table, file)
+
+    def load_rows(self, run_id: str) -> dict[str, list[Any]]:
+        with (self.run_folder(run_id) / "rows.parquet").open("rb") as file:
+            table = pq.read_table(file)
+        return table.to_pydict()
+
     def save_arrays(self, run_id: str, name: str, arrays: Mapping[str, NDArray[Any]]) -> None:
         """Write arrays to <name>.npz in the run's folder."""
+        with self._replace_file(run_id, f"{name}.npz") as file:
+            np.savez(file, allow_pickle=False, **arrays)
+
+    @contextmanager
+    def _replace_file(self, run_id: str, name: str) -> Generator[IO[bytes]]:
+        """Write elsewhere and rename, so another process never reads a half-written file."""
         folder = self.run_folder(run_id)
-        # Write elsewhere and rename, so another process never reads a half-written file.
         temporary = folder / f"{name}.{secrets.token_hex(4)}.tmp"
         try:
             with temporary.open("xb") as file:
-                np.savez(file, allow_pickle=False, **arrays)
-            temporary.replace(folder / f"{name}.npz")
+                yield file
+            temporary.replace(folder / name)
         finally:
             temporary.unlink(missing_ok=True)
 
