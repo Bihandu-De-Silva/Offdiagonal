@@ -359,9 +359,10 @@ class Store:
         with self._replace_file(run_id, "rows.parquet") as file:
             pq.write_table(table, file)
 
-    def load_rows(self, run_id: str) -> dict[str, list[Any]]:
+    def load_rows(self, run_id: str, columns: Sequence[str] | None = None) -> dict[str, list[Any]]:
+        """Read the run's rows. Name the columns you need: skipping the texts is much faster."""
         with (self.run_folder(run_id) / "rows.parquet").open("rb") as file:
-            table = pq.read_table(file)
+            table = pq.read_table(file, columns=list(columns) if columns else None)
         return table.to_pydict()
 
     def save_arrays(self, run_id: str, name: str, arrays: Mapping[str, NDArray[Any]]) -> None:

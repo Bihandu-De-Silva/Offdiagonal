@@ -31,8 +31,10 @@ Which chat hosts can show the view, and what they let it do. Checked by hand, be
 
 ## How to check a host
 
-1. Ask: "Open the error map". The view should say "connected to", then the host's name and version.
-2. Press **Select the middle square**. It should report 122 rows and 9 errors, and say whether the agent's context was updated.
+Run `uv run offdiagonal demo` once first, so there is a run to open. The table above was filled in with the made-up data of issue 02, so its numbers differ.
+
+1. Ask: "Open the error map". The agent should call `get_run` and then `open_error_map`, and the view should say "connected to", then the host's name and version.
+2. Press **Select the middle square**. It should report a few hundred rows (689 rows and 112 errors on Linux; the map may differ on another system), and say whether the agent's context was updated.
 3. Ask: "What did I select?" The agent should report the same numbers.
 4. Press **Ask about it**, then **Open fullscreen**. Each says what happened.
 5. Ask: "Save a failure mode called Short tickets". A host with elicitation shows a form. Without it, the status is "proposed".

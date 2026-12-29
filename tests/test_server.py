@@ -1,100 +1,254 @@
+import json
 import os
+import subprocess
 import sys
-from pathlib import Path
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp_types import CallToolResult
 
+from offdiagonal.core.store import Store
 from offdiagonal.server.app import VIEW_URI, mcp
 
 pytestmark = pytest.mark.anyio
 
-SQUARE = {"kind": "polygon", "points": [[1024, 1024], [3072, 1024], [3072, 3072], [1024, 3072]]}
-EVERYTHING = {"kind": "polygon", "points": [[0, 0], [4095, 0], [4095, 4095], [0, 4095]]}
+SaveRun = Callable[[list[Any]], str]
+
+# The last two are in the confirm half, so no tool may count or mention them.
+ROWS = [
+    (100, 100, "billing", "billing", False, 0, "invoice, tax"),
+    (110, 110, "billing", "returns", False, 0, "invoice, tax"),
+    (3000, 3000, "returns", "billing", False, 1, "refund"),
+    (3010, 3010, "returns", "returns", False, -1, None),
+    (105, 105, "hiddenlabel", "billing", True, 0, "invoice, tax"),
+    (3005, 3005, "returns", "returns", True, 8, "hiddencluster"),
+]
+
+
+def square(low: int, high: int) -> dict[str, object]:
+    return {"kind": "polygon", "points": [[low, low], [high, low], [high, high], [low, high]]}
 
 
 @pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
+def run_id(save_run: SaveRun) -> str:
+    return save_run(ROWS)
 
 
-@pytest.fixture(autouse=True)
-def data_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv("OFFDIAGONAL_HOME", str(tmp_path))
-    return tmp_path
+async def call(tool: str, **arguments: object) -> CallToolResult:
+    """Each call opens its own session, as a chat host may do for the view and the agent."""
+    async with Client(mcp) as client:
+        return await client.call_tool(tool, arguments)
 
 
-async def test_opening_the_map_points_the_host_at_an_html_view() -> None:
+async def answer(tool: str, **arguments: object) -> dict[str, Any]:
+    result = await call(tool, **arguments)
+    assert not result.is_error, result.content
+    assert result.structured_content is not None
+    return result.structured_content
+
+
+async def test_the_host_is_told_which_tools_exist_and_who_may_see_them() -> None:
     async with Client(mcp) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-        assert (tools["open_error_map"].meta or {})["ui"]["resourceUri"] == VIEW_URI
-        assert (tools["save_selection"].meta or {})["ui"]["visibility"] == ["app"]
-
         view = (await client.read_resource(VIEW_URI)).contents[0]
-        assert view.mime_type == "text/html;profile=mcp-app"
-
-        opened = await client.call_tool("open_error_map", {})
-        assert (opened.structured_content or {})["run_id"] == "demo"
-
-
-async def test_a_selection_from_one_session_is_seen_by_another() -> None:
-    async with Client(mcp) as view:
-        saved = await view.call_tool("save_selection", {"run_id": "demo", "region": SQUARE})
-    async with Client(mcp) as agent:
-        described = await agent.call_tool("describe_selection", {})
-    assert saved.structured_content
-    assert 0 < saved.structured_content["n_rows"] < 500
-    assert described.structured_content == saved.structured_content
+    assert set(tools) == {
+        "get_run",
+        "open_error_map",
+        "describe_selection",
+        "save_failure_mode",
+        "report_host",
+        "save_selection",
+    }
+    assert (tools["open_error_map"].meta or {})["ui"]["resourceUri"] == VIEW_URI
+    assert (tools["save_selection"].meta or {})["ui"]["visibility"] == ["app"]
+    assert all(tool.output_schema for tool in tools.values())
+    assert view.mime_type == "text/html;profile=mcp-app"
 
 
-async def test_latest_means_the_newest_selection() -> None:
-    async with Client(mcp) as client:
-        first = await client.call_tool("save_selection", {"run_id": "demo", "region": SQUARE})
-        second = await client.call_tool("save_selection", {"run_id": "demo", "region": EVERYTHING})
-        latest = await client.call_tool("describe_selection", {})
-        assert latest.structured_content == second.structured_content
-        by_id = await client.call_tool("describe_selection", {"selection_id": "sel_1"})
-        assert by_id.structured_content == first.structured_content
+async def test_get_run_describes_a_ready_run(run_id: str) -> None:
+    report = await answer("get_run", run_id=run_id)
+    assert report["summary"].startswith("The model got 3 of 6 rows wrong.")
+    assert report["accuracy"] == 0.5
+    explore = report["explore"]
+    assert (explore["n_rows"], explore["n_errors"], explore["n_unclustered"]) == (4, 2, 1)
+    assert explore["clusters"][0] == {
+        "cluster_id": 0,
+        "name": "invoice, tax",
+        "n_rows": 2,
+        "n_errors": 1,
+    }
+    assert {"y_true": "billing", "y_pred": "returns", "n_rows": 1} in explore["top_confusions"]
 
 
-@pytest.mark.parametrize(
-    ("tool", "arguments", "code"),
-    [
-        ("describe_selection", {}, "NOT_FOUND"),
-        ("open_error_map", {"run_id": "nope"}, "NOT_FOUND"),
-        (
-            "save_selection",
-            {"run_id": "demo", "region": {"kind": "polygon", "points": [[0, 0], [1, 0], [0, 1]]}},
-            "EMPTY_SELECTION",
-        ),
-    ],
-)
-async def test_errors_say_what_went_wrong(
-    tool: str, arguments: dict[str, object], code: str
-) -> None:
-    async with Client(mcp) as client:
-        result = await client.call_tool(tool, arguments)
+async def test_get_run_without_an_id_lists_recent_runs(store: Store, run_id: str) -> None:
+    newer = store.create_run("Newer", "b.csv", "def", {}).run_id
+    report = await answer("get_run")
+    assert [run["run_id"] for run in report["runs"]] == [newer, run_id]
+    assert report["explore"] is None
+
+
+async def test_get_run_shows_progress_and_failure(store: Store) -> None:
+    run_id = store.create_run("Slow", "b.csv", "def", {}).run_id
+    assert "waiting" in (await answer("get_run", run_id=run_id))["summary"]
+    store.set_stage(run_id, "embedding", 0.1)
+    assert "10% done, now embedding" in (await answer("get_run", run_id=run_id))["summary"]
+    store.fail_run(run_id, "INTERNAL", "Processing stopped with ValueError")
+    assert "failed" in (await answer("get_run", run_id=run_id))["summary"]
+
+
+async def test_opening_the_map_gives_the_view_a_run_and_the_agent_a_summary(run_id: str) -> None:
+    opened = await call("open_error_map", run_id=run_id)
+    assert (opened.structured_content or {})["run_id"] == run_id
+    text = str(opened.content)
+    assert "4 rows, 2 of them errors" in text
+    assert "cluster 0 (invoice, tax): 1 of 2 rows wrong" in text
+
+
+async def test_no_tool_mentions_the_confirm_half(run_id: str) -> None:
+    results = [
+        await call("get_run", run_id=run_id),
+        await call("open_error_map", run_id=run_id),
+        await call("save_selection", run_id=run_id, region=square(0, 4095)),
+        await call("describe_selection", run_id=run_id),
+    ]
+    assert not any(result.is_error for result in results)
+    assert "hidden" not in str(results)
+
+
+async def test_a_selection_counts_explore_rows_and_reaches_another_session(run_id: str) -> None:
+    saved = await answer("save_selection", run_id=run_id, region=square(0, 200))
+    assert (saved["n_rows"], saved["n_errors"]) == (2, 1)
+    assert await answer("describe_selection", run_id=run_id) == saved
+
+
+async def test_latest_means_the_newest_selection(run_id: str) -> None:
+    first = await answer("save_selection", run_id=run_id, region=square(0, 200))
+    second = await answer("save_selection", run_id=run_id, region=square(0, 4095))
+    assert await answer("describe_selection", run_id=run_id) == second
+    by_id = await answer("describe_selection", run_id=run_id, selection_id=first["selection_id"])
+    assert by_id == first
+
+
+@pytest.mark.parametrize("tool", ["get_run", "open_error_map", "describe_selection"])
+@pytest.mark.parametrize("unknown", ["demo", "../..", "run_0000000000000000"])
+async def test_an_unknown_run_gives_the_valid_ones(run_id: str, tool: str, unknown: str) -> None:
+    result = await call(tool, run_id=unknown)
     assert result.is_error
-    assert code in str(result.content)
+    assert "NOT_FOUND" in str(result.content)
+    assert run_id in str(result.content)
+
+
+async def test_errors_say_what_to_do_next(store: Store, run_id: str) -> None:
+    waiting = store.create_run("Slow", "b.csv", "def", {}).run_id
+    failed = store.create_run("Broken", "c.csv", "ghi", {}).run_id
+    store.fail_run(failed, "INTERNAL", "Processing stopped with ValueError")
+
+    async def error(tool: str, **arguments: object) -> str:
+        result = await call(tool, **arguments)
+        assert result.is_error
+        return str(result.content)
+
+    message = await error("open_error_map", run_id=waiting)
+    assert "RUN_NOT_READY" in message
+    assert "get_run" in message
+    message = await error("open_error_map", run_id=failed)
+    assert "RUN_FAILED" in message
+    assert "ValueError" in message
+    message = await error("save_selection", run_id=run_id, region=square(1000, 1100))
+    assert "EMPTY_SELECTION" in message
+    message = await error("describe_selection", run_id=run_id)
+    assert "nothing is selected yet" in message
+    saved = await answer("save_selection", run_id=run_id, region=square(0, 200))
+    message = await error("describe_selection", run_id=run_id, selection_id="sel_1")
+    assert saved["selection_id"] in message
+
+
+@pytest.mark.usefixtures("store")
+async def test_without_any_runs_the_agent_learns_how_to_make_one() -> None:
+    assert "offdiagonal demo" in (await answer("get_run"))["summary"]
+    result = await call("open_error_map", run_id="run_0000000000000000")
+    assert "offdiagonal demo" in str(result.content)
+
+
+async def test_an_unexpected_failure_does_not_show_its_details(store: Store, run_id: str) -> None:
+    (store.run_folder(run_id) / "rows.parquet").write_bytes(b"broken")
+    result = await call("open_error_map", run_id=run_id)
+    assert result.is_error
+    assert str(store.folder) not in str(result.content)
+    assert "parquet" not in str(result.content).lower()
 
 
 async def test_a_host_that_cannot_ask_gets_a_proposal() -> None:
-    async with Client(mcp) as client:
-        saved = await client.call_tool("save_failure_mode", {"name": "Short tickets"})
-        report = await client.call_tool("report_host", {})
-    assert saved.structured_content == {"name": "Short tickets", "status": "proposed"}
-    assert (report.structured_content or {})["declares_elicitation"] is False
+    saved = await answer("save_failure_mode", name="Short tickets")
+    assert saved == {"name": "Short tickets", "status": "proposed"}
+    assert (await answer("report_host"))["declares_elicitation"] is False
 
 
+@pytest.mark.usefixtures("store")
 @pytest.mark.parametrize("mode", ["legacy", "auto"])
-async def test_serve_speaks_the_old_and_new_protocol_over_stdio(mode: str, tmp_path: Path) -> None:
+async def test_serve_speaks_the_old_and_new_protocol_over_stdio(mode: str) -> None:
     server = StdioServerParameters(
         command=sys.executable,
         args=["-c", "from offdiagonal.cli import main; main(['serve'])"],
-        env={**os.environ, "OFFDIAGONAL_HOME": str(tmp_path)},
+        env=dict(os.environ),
     )
     async with Client(stdio_client(server), mode=mode) as client:
         report = await client.call_tool("report_host", {})
     expected = "2025-11-25" if mode == "legacy" else "2026-07-28"
     assert (report.structured_content or {})["protocol_version"] == expected
+
+
+# A library that prints, in every way Python offers, while the server is running.
+NOISY_SERVER = """
+import logging, os, subprocess, sys
+from offdiagonal.cli import main
+from offdiagonal.server.app import mcp
+
+@mcp.tool()
+def noisy() -> str:
+    print("NOISE from print")
+    sys.stdout.flush()
+    os.write(1, b"NOISE from the file descriptor\\n")
+    subprocess.run([sys.executable, "-c", "print('NOISE from a child')"], check=True)
+    logging.getLogger("offdiagonal").warning("NOISE from a log")
+    return "done"
+
+main(["serve"])
+"""
+
+
+@pytest.mark.usefixtures("store")
+def test_only_protocol_messages_reach_stdout() -> None:
+    def request(number: int, method: str, **params: object) -> dict[str, object]:
+        return {"jsonrpc": "2.0", "id": number, "method": method, "params": params}
+
+    client = {"name": "test", "version": "1"}
+    messages = [
+        request(1, "initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo=client),
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        request(2, "tools/call", name="noisy", arguments={}),
+        request(3, "tools/call", name="get_run", arguments={"run_id": "nope"}),
+    ]
+    with subprocess.Popen(  # noqa: S603 - runs only the script above
+        [sys.executable, "-c", NOISY_SERVER],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    ) as server:
+        assert server.stdin
+        assert server.stdout
+        # Close stdin only after both answers, because closing it stops the server.
+        server.stdin.write("".join(json.dumps(message) + "\n" for message in messages))
+        server.stdin.flush()
+        lines = [server.stdout.readline() for _ in range(3)]
+        rest, logs = server.communicate(timeout=30)
+
+    answers = [json.loads(line) for line in [*lines, *rest.splitlines()]]
+    assert {message["id"] for message in answers} == {1, 2, 3}
+    assert all(message["jsonrpc"] == "2.0" for message in answers)
+    assert logs.count("NOISE") == 4
