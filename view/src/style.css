@@ -1,0 +1,25 @@
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  padding: 16px;
+  font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
+  color: var(--color-text-primary, CanvasText);
+}
+
+p,
+ul {
+  margin: 0 0 12px;
+}
+
+#status {
+  font-size: 18px;
+}
+
+button {
+  margin: 0 8px 12px 0;
+  padding: 6px 12px;
+  font: inherit;
+}
