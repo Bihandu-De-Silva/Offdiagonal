@@ -5,7 +5,7 @@ test("replaces what was there before", () => {
   const root = document.createElement("main");
   showMessage(root, "first");
   showMessage(root, "second");
-  expect(root.textContent).toBe("first");
+  expect(root.textContent).toBe("second");
 });
 
 test("shows markup as text instead of running it", () => {
