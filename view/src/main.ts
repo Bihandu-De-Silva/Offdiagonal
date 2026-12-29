@@ -1,15 +1,18 @@
 import {
   askAbout,
   connect,
-  features,
-  hostName,
+  fetchPage,
   openFullscreen,
   selectMiddleSquare,
   shareSelection,
   type Saved,
 } from "./bridge";
 import { showMessage } from "./message";
+import { describeCorrect, describeNumbers, loadPoints, type Points } from "./points";
+import { paint } from "./render";
 import "./style.css";
+
+const PATIENCE_MS = 15_000;
 
 function find<T extends HTMLElement>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -17,13 +20,43 @@ function find<T extends HTMLElement>(selector: string): T {
   return element;
 }
 
-const status = find("#status");
+const main = find("main");
+const canvas = find<HTMLCanvasElement>("canvas");
+const numbers = find("#numbers");
 const outcome = find("#outcome");
 const selectButton = find<HTMLButtonElement>("#select");
 const askButton = find<HTMLButtonElement>("#ask");
 const fullscreenButton = find<HTMLButtonElement>("#fullscreen");
 
+let runId: string | undefined;
+let points: Points | undefined;
 let saved: Saved | undefined;
+
+function draw(): void {
+  if (points) paint(canvas, points);
+}
+
+function fail(reason: string): void {
+  main.dataset.state = "error";
+  showMessage(numbers, reason);
+}
+
+async function open(run: string): Promise<void> {
+  if (run === runId) return; // the tool's input and its result both name the run
+  runId = run;
+  try {
+    points = await loadPoints((cursor) => fetchPage(run, cursor));
+  } catch (error) {
+    fail(`The map could not be loaded. ${error instanceof Error ? error.message : ""}`);
+    return;
+  }
+  main.dataset.state = "ready";
+  showMessage(numbers, describeNumbers(points));
+  find("#correct-label").textContent = describeCorrect(points);
+  find("#key").hidden = false;
+  selectButton.disabled = false;
+  draw();
+}
 
 /** Runs an action and shows its outcome, so a feature the host refuses is visible, not silent. */
 function onClick(button: HTMLButtonElement, action: () => Promise<string>): void {
@@ -37,7 +70,8 @@ function onClick(button: HTMLButtonElement, action: () => Promise<string>): void
 }
 
 onClick(selectButton, async () => {
-  saved = await selectMiddleSquare();
+  if (!runId) return "The map has not loaded yet.";
+  saved = await selectMiddleSquare(runId);
   askButton.disabled = false;
   const counts = `Saved ${saved.selection_id}: ${saved.n_rows} rows, ${saved.n_errors} errors.`;
   try {
@@ -57,18 +91,17 @@ onClick(askButton, async () => {
 
 onClick(fullscreenButton, async () => `The host is now showing this view ${await openFullscreen()}.`);
 
-showMessage(status, "connecting…");
-connect(() => (selectButton.disabled = false)).then(
-  () => {
-    showMessage(status, `connected to ${hostName()}`);
-    fullscreenButton.disabled = false;
-    find("#features").replaceChildren(
-      ...features().map(({ name, supported }) => {
-        const item = document.createElement("li");
-        item.textContent = `${name}: ${supported ? "yes" : "no"}`;
-        return item;
-      }),
-    );
-  },
-  (error: unknown) => showMessage(status, `could not connect: ${String(error)}`),
+new ResizeObserver(draw).observe(canvas);
+window.addEventListener("resize", draw); // also fires when the browser zooms
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+
+setTimeout(() => {
+  if (!runId && main.dataset.state === "loading") {
+    fail("The chat app has not said which run to show. Ask to open the error map again.");
+  }
+}, PATIENCE_MS);
+
+connect({ onRun: (run) => void open(run), onFailure: fail, onContext: draw }).then(
+  () => (fullscreenButton.disabled = false),
+  (error: unknown) => fail(`Could not connect to the chat app: ${String(error)}`),
 );

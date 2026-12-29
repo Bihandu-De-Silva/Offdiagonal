@@ -6,7 +6,7 @@ Offdiagonal is a tool for finding out *why* a text classifier gets things wrong.
  
 The name comes from the confusion matrix. Correct predictions sit on the diagonal, and everything interesting is off it.
  
-> **Status: early development.** The project setup, a small command line entry point and the automated checks exist. The map, the lasso, the agent tools and the held-out test are designed but not built yet, so you can't analyse a file with it today. See [Roadmap](#roadmap).
+> **Status: early development.** You can build a demo run from made-up tickets and open its error map in a chat. The lasso, most agent tools and the held-out test are designed but not built yet, and you can't load your own file. See [Roadmap](#roadmap).
  
 ## The problem
  
@@ -81,7 +81,7 @@ flowchart LR
  
 ## Privacy
  
-The current version doesn't read or send any data. This is how the finished tool is meant to behave, and it's worth knowing before you plan to use it on sensitive text.
+The current version only knows its own made-up demo data. This is how the finished tool is meant to behave, and it's worth knowing before you plan to use it on sensitive text.
  
 **"Local" describes where the analysis runs. It does not mean your data stays on your computer.** Any row the agent reads goes to the AI model's provider as part of the chat, and previews on the map may pass through the chat app's systems.
  
@@ -131,7 +131,17 @@ uv sync
 uv run offdiagonal demo
 ```
  
-`offdiagonal demo` makes 3,000 synthetic support tickets, splits them into the two halves, places them on a map and groups similar ones. It needs no internet connection. The first run can take a minute or two, because UMAP compiles itself; later ones take seconds. The result is saved on your computer, but the chat view can't show it yet.
+`offdiagonal demo` makes 3,000 synthetic support tickets, splits them into the two halves, places them on a map and groups similar ones. It needs no internet connection. The first run can take a minute or two, because UMAP compiles itself; later ones take seconds. The result is saved on your computer.
+ 
+To see the map, build the view, add `uv run --directory <this folder> offdiagonal serve` to a chat app that supports MCP Apps, and ask it to open the error map:
+ 
+```
+cd view
+npm ci
+npm run build
+```
+ 
+Restart the chat app after each new build, because the server reads the view when it starts.
  
 Check the Python package, from the repository root:
  

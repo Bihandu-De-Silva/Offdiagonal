@@ -6,14 +6,21 @@
     <title>Offdiagonal</title>
   </head>
   <body>
-    <main>
-      <div id="status"></div>
-      <button id="select" type="button" disabled>Select the middle square</button>
-      <button id="ask" type="button" disabled>Ask about it</button>
-      <button id="fullscreen" type="button" disabled>Open fullscreen</button>
+    <main data-state="loading">
+      <p id="numbers" role="status">Loading the map…</p>
+      <div id="map">
+        <canvas role="img" aria-label="Map of the rows. Similar texts sit close together."></canvas>
+      </div>
+      <p id="key" hidden>
+        <span><i class="mark error"></i> error</span>
+        <span><i class="mark correct"></i> <span id="correct-label"></span></span>
+      </p>
+      <div id="actions">
+        <button id="select" type="button" disabled>Select the middle square</button>
+        <button id="ask" type="button" disabled>Ask about it</button>
+        <button id="fullscreen" type="button" disabled>Open fullscreen</button>
+      </div>
       <div id="outcome" role="status"></div>
-      <p>What this host says it supports:</p>
-      <ul id="features"></ul>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

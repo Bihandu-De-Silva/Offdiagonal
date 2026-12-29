@@ -1,0 +1,54 @@
+/** What get_map_points returns. Entry n of every list describes the same point. */
+export type Page = {
+  x: number[];
+  y: number[];
+  /** 1 for a wrong prediction, 0 for a correct one. Errors come first. */
+  error: number[];
+  /** Position in `labels`, or -1 for a label that isn't listed. */
+  y_true: number[];
+  y_pred: number[];
+  cluster: number[];
+  labels: string[];
+  /** The whole explore half, including rows that were not sent. */
+  n_rows: number;
+  n_errors: number;
+  next_cursor: number | null;
+};
+
+export type Points = Omit<Page, "next_cursor">;
+
+/**
+ * Loads every error, and as many correct rows as fit on the last page.
+ *
+ * One page is enough for up to 4,000 errors. More correct rows would only make the map slower
+ * and harder to read.
+ */
+export async function loadPoints(fetchPage: (cursor: number) => Promise<Page>): Promise<Points> {
+  const points = await fetchPage(0);
+  let cursor = points.next_cursor;
+  while (cursor !== null && points.error.at(-1) === 1) {
+    const page = await fetchPage(cursor);
+    points.x = points.x.concat(page.x);
+    points.y = points.y.concat(page.y);
+    points.error = points.error.concat(page.error);
+    points.y_true = points.y_true.concat(page.y_true);
+    points.y_pred = points.y_pred.concat(page.y_pred);
+    points.cluster = points.cluster.concat(page.cluster);
+    cursor = page.next_cursor;
+  }
+  return points;
+}
+
+const count = (value: number) => value.toLocaleString("en");
+
+export function describeNumbers({ n_rows, n_errors }: Points): string {
+  const share = n_rows ? ` (${((100 * n_errors) / n_rows).toFixed(1)}%)` : "";
+  return `${count(n_rows)} rows, ${count(n_errors)} errors${share}`;
+}
+
+/** Says so when the map shows only some of the correct rows, or it would mislead. */
+export function describeCorrect(points: Points): string {
+  const shown = points.error.filter((error) => error === 0).length;
+  const total = points.n_rows - points.n_errors;
+  return shown < total ? `correct (sample: ${count(shown)} of ${count(total)})` : "correct";
+}

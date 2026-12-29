@@ -60,10 +60,12 @@ async def test_the_host_is_told_which_tools_exist_and_who_may_see_them() -> None
         "describe_selection",
         "save_failure_mode",
         "report_host",
+        "get_map_points",
         "save_selection",
     }
     assert (tools["open_error_map"].meta or {})["ui"]["resourceUri"] == VIEW_URI
-    assert (tools["save_selection"].meta or {})["ui"]["visibility"] == ["app"]
+    for name in ("get_map_points", "save_selection"):
+        assert (tools[name].meta or {})["ui"]["visibility"] == ["app"]
     assert all(tool.output_schema for tool in tools.values())
     assert view.mime_type == "text/html;profile=mcp-app"
 
@@ -111,11 +113,39 @@ async def test_no_tool_mentions_the_confirm_half(run_id: str) -> None:
     results = [
         await call("get_run", run_id=run_id),
         await call("open_error_map", run_id=run_id),
+        await call("get_map_points", run_id=run_id),
         await call("save_selection", run_id=run_id, region=square(0, 4095)),
         await call("describe_selection", run_id=run_id),
     ]
     assert not any(result.is_error for result in results)
     assert "hidden" not in str(results)
+
+
+async def test_map_points_come_in_pages_that_the_host_can_pass_on(save_run: SaveRun) -> None:
+    """The largest run allowed, with every value as long as it can get."""
+    awkward = "\x00\u202e" + '"' * 100
+    rows = [
+        (4000 + row % 96, 4095, f"{row % 1000}{awkward}", f"{row % 999}{awkward}", False, row, "c")
+        for row in range(9_000)
+    ]
+    run_id = save_run(rows)
+
+    seen = 0
+    cursor: int | None = 0
+    while cursor is not None:
+        result: CallToolResult = await call("get_map_points", run_id=run_id, cursor=cursor)
+        assert len(result.model_dump_json(by_alias=True)) < 120_000
+        assert result.structured_content is not None
+        page: dict[str, Any] = result.structured_content
+        seen += len(page["x"])
+        cursor = page["next_cursor"]
+    assert seen == 9_000
+
+
+async def test_the_view_asks_for_no_outside_domains() -> None:
+    async with Client(mcp) as client:
+        view = (await client.read_resource(VIEW_URI)).contents[0]
+    assert (view.meta or {})["ui"]["csp"] == {}
 
 
 async def test_a_selection_counts_explore_rows_and_reaches_another_session(run_id: str) -> None:
@@ -132,7 +162,9 @@ async def test_latest_means_the_newest_selection(run_id: str) -> None:
     assert by_id == first
 
 
-@pytest.mark.parametrize("tool", ["get_run", "open_error_map", "describe_selection"])
+@pytest.mark.parametrize(
+    "tool", ["get_run", "open_error_map", "describe_selection", "get_map_points"]
+)
 @pytest.mark.parametrize("unknown", ["demo", "../..", "run_0000000000000000"])
 async def test_an_unknown_run_gives_the_valid_ones(run_id: str, tool: str, unknown: str) -> None:
     result = await call(tool, run_id=unknown)

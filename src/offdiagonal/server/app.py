@@ -45,6 +45,9 @@ apps.add_resource(
     )
 )
 apps.tool(resource_uri=VIEW_URI, annotations=READ_ONLY)(tools_model.open_error_map)
+apps.tool(resource_uri=VIEW_URI, visibility=["app"], annotations=READ_ONLY)(
+    tools_view.get_map_points
+)
 apps.tool(resource_uri=VIEW_URI, visibility=["app"])(tools_view.save_selection)
 
 mcp = MCPServer("offdiagonal", version=__version__, instructions=INSTRUCTIONS, extensions=[apps])

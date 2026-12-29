@@ -7,9 +7,11 @@ as any other tool's.
 from typing import Annotated, Any, Literal
 
 import numpy as np
+from mcp_types import CallToolResult, TextContent
 from numpy.typing import NDArray
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from offdiagonal.core.points import POINT_COLUMNS, choose_points
 from offdiagonal.server.errors import find_ready_run, open_store, tool_error
 from offdiagonal.server.tools_model import SelectionReport
 
@@ -19,6 +21,47 @@ Coord = Annotated[int, Field(ge=0, le=4095)]
 class Polygon(BaseModel):
     kind: Literal["polygon"]
     points: list[tuple[Coord, Coord]] = Field(min_length=3, max_length=200)
+
+
+class MapPoints(BaseModel):
+    """Compact on purpose: entry n of every list describes the same point."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    x: list[int]
+    y: list[int]
+    error: list[int] = Field(description="1 for a wrong prediction, 0 for a correct one")
+    y_true: list[int] = Field(description="Position in labels, or -1 for a label not listed")
+    y_pred: list[int]
+    cluster: list[int] = Field(description="-1 for a row in no cluster")
+    labels: list[str]
+    n_rows: int = Field(description="Size of the explore half, including rows not sent")
+    n_errors: int
+    next_cursor: int | None
+
+
+def get_map_points(
+    run_id: str, cursor: Annotated[int, Field(ge=0)] = 0
+) -> Annotated[CallToolResult, MapPoints]:
+    """Get points to draw: every error first, then a random sample of the correct rows."""
+    store = open_store()
+    find_ready_run(store, run_id)
+    split = store.load_split(run_id)
+    points = MapPoints.model_validate(
+        choose_points(
+            store.load_rows(run_id, POINT_COLUMNS),
+            store.load_arrays(run_id, "coords")["xy"],
+            split.confirm,
+            split.seed,
+            cursor,
+        )
+    )
+    # Returning the model itself would send the points twice, because the SDK repeats
+    # structured content as text.
+    text = f"{len(points.x):,} of {points.n_rows:,} points."
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)], structured_content=points.model_dump()
+    )
 
 
 def in_polygon(xy: NDArray[Any], polygon: list[tuple[int, int]]) -> NDArray[np.bool_]:

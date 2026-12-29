@@ -2,12 +2,11 @@ import {
   App,
   applyDocumentTheme,
   applyHostStyleVariables,
-  type McpUiHostCapabilities,
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
+import type { Page } from "./points";
 
 export type Saved = { selection_id: string; n_rows: number; n_errors: number };
-export type Feature = { name: string; supported: boolean };
 
 /** The middle quarter of the map. Issue 11 replaces it with a real lasso. */
 const MIDDLE_SQUARE = [
@@ -22,57 +21,64 @@ const app = new App(
   { availableDisplayModes: ["inline", "fullscreen"] },
 );
 
-let runId: string | undefined;
+type CallResult = Awaited<ReturnType<typeof app.callServerTool>>;
+
+export type Handlers = {
+  onRun: (runId: string) => void;
+  onFailure: (reason: string) => void;
+  /** The theme, colours or size of the view may have changed. */
+  onContext: () => void;
+};
 
 function applyContext(context: McpUiHostContext | undefined): void {
   if (context?.theme) applyDocumentTheme(context.theme);
   if (context?.styles?.variables) applyHostStyleVariables(context.styles.variables);
 }
 
-/** Resolves once the host has answered. `onRun` fires when the tool result arrives. */
-export async function connect(onRun: () => void): Promise<void> {
-  // Handlers go first, or a result that arrives during connect() is missed.
+function textOf(result: Pick<CallResult, "content">): string {
+  return result.content.map((block) => (block.type === "text" ? block.text : "")).join(" ");
+}
+
+/**
+ * Resolves once the host has answered. `onRun` may fire twice for one run.
+ *
+ * Claude Desktop loads the view again when it moves to the side panel, so nothing may depend on
+ * having seen an earlier message. The run ID is in both the tool's input and its result, and
+ * either one is enough to load the map.
+ */
+export async function connect({ onRun, onFailure, onContext }: Handlers): Promise<void> {
+  // Handlers go first, or a message that arrives during connect() is missed.
+  app.ontoolinput = ({ arguments: input }) => {
+    if (typeof input?.run_id === "string") onRun(input.run_id);
+  };
   app.ontoolresult = (result) => {
     const stamp = result.structuredContent as { run_id?: string } | undefined;
-    if (!stamp?.run_id) return;
-    runId = stamp.run_id;
-    onRun();
+    if (result.isError) onFailure(textOf(result));
+    else if (stamp?.run_id) onRun(stamp.run_id);
   };
-  app.onhostcontextchanged = applyContext;
+  app.onhostcontextchanged = (context) => {
+    applyContext(context);
+    onContext();
+  };
   await app.connect();
   applyContext(app.getHostContext());
+  onContext();
 }
 
-export function hostName(): string {
-  const host = app.getHostVersion();
-  return host ? `${host.name} ${host.version}` : "an unnamed host";
+async function callTool(name: string, input: Record<string, unknown>): Promise<unknown> {
+  const result = await app.callServerTool({ name, arguments: input });
+  if (result.isError) throw new Error(textOf(result));
+  if (!result.structuredContent) throw new Error(`The host passed on no data from ${name}.`);
+  return result.structuredContent;
 }
 
-export function listFeatures(
-  capabilities: McpUiHostCapabilities | undefined,
-  context: McpUiHostContext | undefined,
-): Feature[] {
-  return [
-    { name: "Calling server tools", supported: capabilities?.serverTools !== undefined },
-    { name: "Updating the agent's context", supported: capabilities?.updateModelContext !== undefined },
-    { name: "Posting a message", supported: capabilities?.message !== undefined },
-    { name: "Fullscreen", supported: context?.availableDisplayModes?.includes("fullscreen") ?? false },
-    { name: "Remembering view state", supported: capabilities?.viewState !== undefined },
-  ];
+export async function fetchPage(runId: string, cursor: number): Promise<Page> {
+  return (await callTool("get_map_points", { run_id: runId, cursor })) as Page;
 }
 
-export function features(): Feature[] {
-  return listFeatures(app.getHostCapabilities(), app.getHostContext());
-}
-
-export async function selectMiddleSquare(): Promise<Saved> {
-  if (!runId) throw new Error("The map has not received its run yet.");
-  const result = await app.callServerTool({
-    name: "save_selection",
-    arguments: { run_id: runId, region: { kind: "polygon", points: MIDDLE_SQUARE } },
-  });
-  if (result.isError) throw new Error("The server could not save the selection.");
-  return result.structuredContent as Saved;
+export async function selectMiddleSquare(runId: string): Promise<Saved> {
+  const region = { kind: "polygon", points: MIDDLE_SQUARE };
+  return (await callTool("save_selection", { run_id: runId, region })) as Saved;
 }
 
 /** Tells the agent what is selected. It reads this with the user's next message. */

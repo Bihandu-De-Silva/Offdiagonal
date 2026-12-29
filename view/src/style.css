@@ -1,25 +1,110 @@
 :root {
   color-scheme: light dark;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-soft: #666666;
+  --error: #dc3c3d;
+}
+
+/* The host's choice (data-theme) wins over the system's. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-soft: #9c9c9c;
+    --error: #eb6263;
+  }
+}
+
+:root[data-theme="dark"] {
+  --surface: #191919;
+  --ink: #efefef;
+  --ink-soft: #9c9c9c;
+  --error: #eb6263;
 }
 
 body {
   margin: 0;
-  padding: 16px;
+  padding: 12px;
   font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
-  color: var(--color-text-primary, CanvasText);
+  background: var(--color-background-primary, var(--surface));
+  color: var(--color-text-primary, var(--ink));
 }
 
-p,
-ul {
-  margin: 0 0 12px;
+p {
+  margin: 0;
 }
 
-#status {
-  font-size: 18px;
+main {
+  display: grid;
+  gap: 8px;
+}
+
+#map {
+  height: 360px;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  background: var(--color-background-primary, var(--surface));
+  color: var(--color-text-secondary, var(--ink-soft));
+}
+
+[data-state="loading"] canvas {
+  background: color-mix(in srgb, var(--color-text-secondary, var(--ink-soft)) 15%, transparent);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+[data-state="error"] #map {
+  display: none;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-state="loading"] canvas {
+    animation: none;
+  }
+}
+
+#key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--color-text-secondary, var(--ink-soft));
+}
+
+#key[hidden] {
+  display: none;
+}
+
+.mark {
+  display: inline-block;
+  box-sizing: border-box;
+  border-radius: 50%;
+}
+
+.mark.error {
+  width: 8px;
+  height: 8px;
+  background: var(--error);
+}
+
+.mark.correct {
+  width: 6px;
+  height: 6px;
+  border: 1px solid;
 }
 
 button {
-  margin: 0 8px 12px 0;
+  margin: 0 8px 0 0;
   padding: 6px 12px;
   font: inherit;
 }

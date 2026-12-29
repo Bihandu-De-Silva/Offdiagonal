@@ -17,7 +17,7 @@ Which chat hosts can show the view, and what they let it do. Checked by hand, be
 | Fullscreen | yes | yes, as a side panel. The view seems to reload and forget the selection |
 | Elicitation | not checked | not declared, so `save_failure_mode` fell back to "proposed" as designed |
 
-**Declared and working are different things.** The view lists what the host declares. Press each button to find out what works.
+**Declared and working are different things.** Press each button to find out what works.
 
 **Where Claude Desktop keeps its config.** The packaged Windows app checked here reads `C:\Users\<user>\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\claude_desktop_config.json`, not `%APPDATA%\Claude`. Quit the app from the system tray and reopen it after a change. Closing the window is not enough.
 
@@ -33,9 +33,9 @@ Which chat hosts can show the view, and what they let it do. Checked by hand, be
 
 Run `uv run offdiagonal demo` once first, so there is a run to open. The table above was filled in with the made-up data of issue 02, so its numbers differ.
 
-1. Ask: "Open the error map". The agent should call `get_run` and then `open_error_map`, and the view should say "connected to", then the host's name and version.
+1. Ask: "Open the error map". The agent should call `get_run` and then `open_error_map`, and the map should appear with a line such as "1,501 rows, 210 errors (14.0%)".
 2. Press **Select the middle square**. It should report a few hundred rows (689 rows and 112 errors on Linux; the map may differ on another system), and say whether the agent's context was updated.
 3. Ask: "What did I select?" The agent should report the same numbers.
-4. Press **Ask about it**, then **Open fullscreen**. Each says what happened.
+4. Press **Ask about it**, then **Open fullscreen**. Each says what happened. If the view loads again in the new place, the map should come back by itself.
 5. Ask: "Save a failure mode called Short tickets". A host with elicitation shows a form. Without it, the status is "proposed".
 6. Ask: "Report the host" for the protocol version.
