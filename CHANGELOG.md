@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org/). Before 1.0, a minor version may change how things work.
 
+## Unreleased
+
+- Code to load and check CSV, JSONL and Parquet files. It isn't connected to the chat yet.
+
 ## 0.1.0 (not released yet)
 
 The first version that shows the main idea: circle errors on a map, and the agent knows which ones you mean. It works with made-up demo data only.
