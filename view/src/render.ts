@@ -1,6 +1,6 @@
 import type { ColourBy, Grouping } from "./groups";
 import type { Points } from "./points";
-import { toScreen, type View } from "./transform";
+import { toScreen, type Position, type View } from "./transform";
 
 const ERROR_RADIUS = 3;
 const CORRECT_RADIUS = 2;
@@ -10,6 +10,8 @@ export type Colours = {
   surface: string;
   /** Correct rows, and errors in the "other" group. */
   neutral: string;
+  /** What the user drew. */
+  ink: string;
   groups: string[];
 };
 
@@ -19,6 +21,11 @@ export type Look = {
   /** Only this group stands out. Nobody can tell 8 colours apart reliably without it. */
   highlighted: number | undefined;
 };
+
+/** What the user is drawing or has selected, on top of the map. */
+export type Marks =
+  | { kind: "path" | "shape"; corners: Position[] }
+  | { kind: "cluster"; cluster: number };
 
 /** Draws in CSS pixels. The caller scales the context for high-resolution screens. */
 export function drawMap(
@@ -31,8 +38,7 @@ export function drawMap(
   context.fillStyle = colours.surface;
   context.fillRect(0, 0, view.width, view.height);
 
-  // Points grow a little as you zoom in, but slower than the map, so crowded ones separate.
-  const growth = Math.min(view.zoom ** 0.25, 2);
+  const growth = pointGrowth(view);
 
   /** Calls `mark` for the points on screen that are errors, or for those that are not. */
   function each(error: number, radius: number, mark: (x: number, y: number, n: number) => void) {
@@ -80,17 +86,65 @@ export function drawMap(
   context.globalAlpha = 1;
 }
 
+/** Points grow a little as you zoom in, but slower than the map, so crowded ones separate. */
+function pointGrowth(view: View): number {
+  return Math.min(view.zoom ** 0.25, 2);
+}
+
+export function drawMarks(
+  context: CanvasRenderingContext2D,
+  view: View,
+  points: Points,
+  marks: Marks,
+  colours: Colours,
+): void {
+  context.strokeStyle = colours.ink;
+  context.lineWidth = 1.5;
+  context.beginPath();
+  if (marks.kind === "cluster") {
+    // A cluster has no outline of its own, so circle each of its points.
+    const radius = (ERROR_RADIUS + 2) * pointGrowth(view);
+    points.cluster.forEach((cluster, n) => {
+      if (cluster !== marks.cluster) return;
+      const { x, y } = toScreen(view, { x: points.x[n] ?? 0, y: points.y[n] ?? 0 });
+      context.moveTo(x + radius, y);
+      context.arc(x, y, radius, 0, 2 * Math.PI);
+    });
+    context.stroke();
+    return;
+  }
+  for (const corner of marks.corners) {
+    const { x, y } = toScreen(view, corner);
+    context.lineTo(x, y);
+  }
+  context.closePath();
+  context.fillStyle = colours.ink;
+  context.globalAlpha = 0.08;
+  context.fill("evenodd"); // the same rule as the server's, so a crossed shape looks right
+  context.globalAlpha = 1;
+  context.setLineDash(marks.kind === "path" ? [5, 4] : []);
+  context.stroke();
+  context.setLineDash([]);
+}
+
 /** Colours come from CSS, which knows the host's theme. */
 function readColours(canvas: HTMLCanvasElement): Colours {
   // Real properties, not variables: the browser turns whatever the host sent into plain colours.
   const { backgroundColor, color } = getComputedStyle(canvas);
   const root = getComputedStyle(document.documentElement);
   const groups = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => root.getPropertyValue(`--group-${n}`).trim());
-  return { surface: backgroundColor, neutral: color, groups };
+  const ink = getComputedStyle(document.body).color;
+  return { surface: backgroundColor, neutral: color, ink, groups };
 }
 
 /** Draws, sharp on screens with several pixels per CSS pixel. */
-export function paint(canvas: HTMLCanvasElement, view: View, points: Points, look: Look): void {
+export function paint(
+  canvas: HTMLCanvasElement,
+  view: View,
+  points: Points,
+  look: Look,
+  marks: Marks | undefined,
+): void {
   const context = canvas.getContext("2d");
   if (!context) return;
   const ratio = window.devicePixelRatio;
@@ -98,5 +152,7 @@ export function paint(canvas: HTMLCanvasElement, view: View, points: Points, loo
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== height) canvas.height = height;
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  drawMap(context, view, points, look, readColours(canvas));
+  const colours = readColours(canvas);
+  drawMap(context, view, points, look, colours);
+  if (marks) drawMarks(context, view, points, marks, colours);
 }

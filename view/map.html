@@ -11,6 +11,11 @@
         <p id="numbers" role="status">Loading the map…</p>
         <button id="fullscreen" type="button">Open map</button>
         <div id="toolbar">
+          <span id="tools" role="group" aria-label="What dragging does">
+            <button id="lasso" type="button" aria-pressed="true">Lasso</button>
+            <button id="pan" type="button" aria-pressed="false">Pan</button>
+          </span>
+          <button id="clear" type="button" disabled>Clear</button>
           <label>
             Colour by
             <select id="colour-by">
@@ -21,7 +26,6 @@
           <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
           <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
           <button id="reset" type="button">Reset</button>
-          <button id="select" type="button" disabled>Select the middle square</button>
           <button id="ask" type="button" disabled>Ask about it</button>
         </div>
       </div>

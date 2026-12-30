@@ -4,15 +4,22 @@ import {
   fetchPage,
   isLarge,
   openFullscreen,
-  selectMiddleSquare,
+  saveSelection,
   shareSelection,
   type Saved,
 } from "./bridge";
-import { addMapControls } from "./controls";
+import { addMapControls, type Tool } from "./controls";
 import { groupLabels, type ColourBy } from "./groups";
+import type { Gesture, Shape } from "./lasso";
 import { showMessage } from "./message";
-import { describeCorrect, describeNumbers, loadPoints, type Points } from "./points";
-import { paint, type Look } from "./render";
+import {
+  describeCorrect,
+  describeNumbers,
+  loadPoints,
+  nearestCluster,
+  type Points,
+} from "./points";
+import { paint, type Look, type Marks } from "./render";
 import "./style.css";
 import { wholeMap, zoomAt, type View } from "./transform";
 
@@ -29,7 +36,7 @@ const main = find("main");
 const canvas = find<HTMLCanvasElement>("canvas");
 const numbers = find("#numbers");
 const outcome = find("#outcome");
-const selectButton = find<HTMLButtonElement>("#select");
+const clearButton = find<HTMLButtonElement>("#clear");
 const askButton = find<HTMLButtonElement>("#ask");
 const fullscreenButton = find<HTMLButtonElement>("#fullscreen");
 const colourBy = find<HTMLSelectElement>("#colour-by");
@@ -39,6 +46,9 @@ let runId: string | undefined;
 let points: Points | undefined;
 let saved: Saved | undefined;
 let look: Look | undefined;
+let tool: Tool = "lasso";
+let drawing: Marks | undefined;
+let selected: Marks | undefined;
 let view: View = wholeMap(0, 0);
 let frame = 0;
 
@@ -46,7 +56,9 @@ let frame = 0;
 function draw(): void {
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(() => {
-    if (points && look && view.width && view.height) paint(canvas, view, points, look);
+    if (points && look && view.width && view.height) {
+      paint(canvas, view, points, look, drawing ?? selected);
+    }
   });
 }
 
@@ -115,24 +127,52 @@ async function open(run: string): Promise<void> {
   showMessage(numbers, describeNumbers(points));
   find("#correct-label").textContent = describeCorrect(points);
   find("#key").hidden = false;
-  selectButton.disabled = false;
   applyColours();
 }
 
 /** Runs an action and shows its outcome, so a feature the host refuses is visible, not silent. */
-function onClick(button: HTMLButtonElement, action: () => Promise<string>): void {
-  button.addEventListener("click", () => {
-    showMessage(outcome, "Working…");
-    action().then(
-      (text) => showMessage(outcome, text),
-      (error: unknown) => showMessage(outcome, `Failed: ${String(error)}`),
-    );
-  });
+function report(action: Promise<string>): void {
+  showMessage(outcome, "Working…");
+  action.then(
+    (text) => showMessage(outcome, text),
+    (error: unknown) => showMessage(outcome, `Failed: ${String(error)}`),
+  );
 }
 
-onClick(selectButton, async () => {
-  if (!runId) return "The map has not loaded yet.";
-  saved = await selectMiddleSquare(runId);
+function onClick(button: HTMLButtonElement, action: () => Promise<string>): void {
+  button.addEventListener("click", () => report(action()));
+}
+
+function chooseTool(next: Tool): void {
+  tool = next;
+  main.dataset.tool = tool;
+  find("#lasso").setAttribute("aria-pressed", String(tool === "lasso"));
+  find("#pan").setAttribute("aria-pressed", String(tool === "pan"));
+}
+
+function select(marks: Marks | undefined): void {
+  selected = marks;
+  saved = undefined;
+  clearButton.disabled = !marks;
+  askButton.disabled = true;
+  draw();
+}
+
+async function finishGesture(gesture: Gesture): Promise<string> {
+  if (!runId || !points) return "The map has not loaded yet.";
+  if (gesture.kind === "nothing") return "That shape was too thin. Draw around some points.";
+  if (gesture.kind === "click") {
+    const cluster = nearestCluster(points, gesture.at);
+    if (cluster === undefined) return "There are no clusters here. Draw around some points.";
+    select({ kind: "cluster", cluster });
+    return "This is the nearest cluster. It isn't saved yet: draw around it to select it."; // issue 12
+  }
+  select({ kind: "shape", corners: gesture.points.map(([x, y]) => ({ x, y })) });
+  return save(runId, gesture.points);
+}
+
+async function save(run: string, shape: Shape): Promise<string> {
+  saved = await saveSelection(run, shape);
   askButton.disabled = false;
   const counts = `Saved ${saved.selection_id}: ${saved.n_rows} rows, ${saved.n_errors} errors.`;
   try {
@@ -142,7 +182,7 @@ onClick(selectButton, async () => {
     // The selection is on disk, so the agent can still find it with "latest".
     return `${counts} The agent's context was not updated: ${String(error)}`;
   }
-});
+}
 
 onClick(askButton, async () => {
   if (!saved) return "Select something first.";
@@ -164,7 +204,27 @@ find("#reset").addEventListener("click", () =>
   changeView(({ width, height }) => wholeMap(width, height)),
 );
 colourBy.addEventListener("change", applyColours);
-addMapControls(canvas, changeView, () => main.dataset.large === "true");
+find("#lasso").addEventListener("click", () => chooseTool("lasso"));
+find("#pan").addEventListener("click", () => chooseTool("pan"));
+clearButton.addEventListener("click", () => {
+  select(undefined);
+  showMessage(outcome, "");
+});
+
+const large = () => main.dataset.large === "true";
+addMapControls(canvas, {
+  view: () => view,
+  change: changeView,
+  // The small preview has no lasso: a shape drawn there would be too rough to be useful.
+  tool: () => (large() && points ? tool : "pan"),
+  wheelZooms: large,
+  onPath: (path) => {
+    drawing = path && { kind: "path", corners: path };
+    draw();
+  },
+  onGesture: (gesture) => report(finishGesture(gesture)),
+});
+chooseTool("lasso");
 
 new ResizeObserver(resize).observe(canvas);
 window.addEventListener("resize", draw); // also fires when the browser zooms

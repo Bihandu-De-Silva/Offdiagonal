@@ -77,6 +77,10 @@ main {
   min-height: 0;
 }
 
+[data-large="true"][data-tool="lasso"] canvas {
+  cursor: crosshair;
+}
+
 [data-large="true"] #fullscreen,
 [data-large="false"] #toolbar {
   display: none;
@@ -199,6 +203,23 @@ button:enabled:hover {
 
 button:disabled {
   opacity: 0.5;
+}
+
+#tools {
+  display: flex;
+}
+
+#tools button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+#tools button:last-child {
+  margin-left: -1px;
+  border-radius: 0 6px 6px 0;
+}
+
+#tools button[aria-pressed="true"] {
+  background: color-mix(in srgb, currentcolor 16%, transparent);
 }
 
 #legend button {

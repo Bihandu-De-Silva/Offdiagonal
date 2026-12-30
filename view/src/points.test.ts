@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { describeCorrect, describeNumbers, loadPoints, type Page } from "./points";
+import { describeCorrect, describeNumbers, loadPoints, nearestCluster, type Page } from "./points";
 
 /** A server with `errors` wrong and `correct` right rows. x is the row's place in the order. */
 function server(errors: number, correct: number, pageSize: number) {
@@ -48,4 +48,13 @@ test("describes the whole explore half, not only what is drawn", async () => {
     "1,501 rows, 210 errors (14.0%)",
   );
   expect(describeNumbers(await loadPoints(server(0, 0, 10).fetchPage))).toBe("0 rows, 0 errors");
+});
+
+test("a click finds the cluster of the nearest point that is in one", async () => {
+  const points = await loadPoints(server(3, 0, 10).fetchPage); // at x = 0, 1 and 2
+  points.cluster = [7, -1, 4];
+  expect(nearestCluster(points, { x: -50, y: 0 })).toBe(7);
+  expect(nearestCluster(points, { x: 1.2, y: 0 })).toBe(4);
+  points.cluster = [-1, -1, -1];
+  expect(nearestCluster(points, { x: 0, y: 0 })).toBeUndefined();
 });
