@@ -8,7 +8,7 @@ import type { Page } from "./points";
 import type { Region, Saved } from "./selection";
 
 const app = new App(
-  { name: "offdiagonal-map", version: "0.0.1" },
+  { name: "offdiagonal-map", version: "0.1.0" },
   { availableDisplayModes: ["inline", "fullscreen"] },
 );
 
