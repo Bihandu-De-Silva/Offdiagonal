@@ -1,11 +1,12 @@
 import {
-  askAbout,
   connect,
   fetchPage,
+  hostSupport,
   isLarge,
   openFullscreen,
+  postMessage,
   saveSelection,
-  shareSelection,
+  updateContext,
 } from "./bridge";
 import { addMapControls, type Tool } from "./controls";
 import { groupLabels, type ColourBy } from "./groups";
@@ -19,7 +20,15 @@ import {
   type Points,
 } from "./points";
 import { paint, type Look, type Marks } from "./render";
-import { describeSaved, newestOnly, type Region, type Saved } from "./selection";
+import {
+  contextFor,
+  describeSaved,
+  newestOnly,
+  QUESTION_TO_TYPE,
+  questionFor,
+  type Region,
+  type Saved,
+} from "./selection";
 import "./style.css";
 import { wholeMap, zoomAt, type View } from "./transform";
 
@@ -185,20 +194,36 @@ async function save(run: string, all: Points, region: Region): Promise<string | 
   if (!answer) return undefined;
   saved = answer;
   showMessage(counts, ...describeSaved(saved, all));
-  askButton.hidden = false;
+  const { messages } = hostSupport();
+  askButton.hidden = !messages;
+  const told = await tellAgent(run, saved);
+  if (saved !== answer) return undefined; // cleared or replaced while the chat app was busy
+  if (!messages) return `To ask about them, type: "${QUESTION_TO_TYPE}"`;
+  return told ? "The agent will see this with your next message." : "";
+}
+
+/**
+ * Returns whether the agent was told. If not, nothing is lost: the selection is on the server,
+ * and describe_selection finds the newest one by itself.
+ */
+async function tellAgent(run: string, selection: Saved | undefined): Promise<boolean> {
+  if (!hostSupport().contextUpdates) return false;
   try {
-    await shareSelection(saved);
-    return "The agent's context was updated.";
-  } catch (error) {
-    // The selection is on disk, so the agent can still find it with "latest".
-    return `The agent's context was not updated: ${String(error)}`;
+    await updateContext(contextFor(run, selection));
+    return true;
+  } catch {
+    return false;
   }
 }
 
 onClick(askButton, async () => {
-  if (!saved) return "Select something first.";
-  await askAbout(saved);
-  return "Message posted.";
+  if (!saved || !runId) return "Select something first.";
+  try {
+    await postMessage(questionFor(runId, saved));
+    return "Asked. The answer appears in the chat.";
+  } catch {
+    return `The chat app didn't post the question. You can type: "${QUESTION_TO_TYPE}"`;
+  }
 });
 
 onClick(fullscreenButton, async () => {
@@ -218,6 +243,7 @@ colourBy.addEventListener("change", applyColours);
 find("#lasso").addEventListener("click", () => chooseTool("lasso"));
 find("#pan").addEventListener("click", () => chooseTool("pan"));
 clearButton.addEventListener("click", () => {
+  if (saved && runId) void tellAgent(runId, undefined);
   select(undefined);
   showMessage(outcome, "");
 });

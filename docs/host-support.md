@@ -36,8 +36,8 @@ Run `uv run offdiagonal demo` once first, so there is a run to open. The table a
 1. Ask: "Open the error map". The agent should call `get_run` and then `open_error_map`, and the map should appear with a line such as "1,501 rows, 210 errors (14.0%)".
 2. Press **Open map**. The map should fill the larger view, with a row of controls above it. If the view loads again in the new place, the map should come back by itself, and the controls should still be there.
 3. Scroll to zoom, drag to move, and press **Reset**. Switch the app between light and dark.
-4. Press **Select the middle square**. It should report a few hundred rows (689 rows and 112 errors on Linux; the map may differ on another system), and say whether the agent's context was updated.
-5. Ask: "What did I select?" The agent should report the same numbers.
-6. Press **Ask about it**. It says what happened.
+4. Choose **Lasso** and draw around a group of points. The shape should stay on the map, with the number of rows and errors beside it. Zoom, and check that the shape stays around the same points.
+5. Ask: "What did I just select?" The agent should report the same numbers.
+6. Click a point without drawing, then press **Ask about these**. The agent should start answering about that cluster.
 7. Ask: "Save a failure mode called Short tickets". A host with elicitation shows a form. Without it, the status is "proposed".
 8. Ask: "Report the host" for the protocol version.

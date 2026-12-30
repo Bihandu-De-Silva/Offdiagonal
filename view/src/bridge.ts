@@ -82,26 +82,24 @@ export async function saveSelection(runId: string, region: Region): Promise<Save
   return (await callTool("save_selection", { run_id: runId, region })) as Saved;
 }
 
-/** Tells the agent what is selected. It reads this with the user's next message. */
-export async function shareSelection(saved: Saved): Promise<void> {
-  await app.updateModelContext({
-    content: [
-      {
-        type: "text",
-        text:
-          `User selected ${saved.n_rows} rows (${saved.n_errors} errors) on the error map: ` +
-          `${saved.selection_id}. Call describe_selection to see them.`,
-      },
-    ],
-  });
+/** What this chat app says it can do. Not every one can do either. */
+export function hostSupport(): { contextUpdates: boolean; messages: boolean } {
+  const capabilities = app.getHostCapabilities();
+  return {
+    contextUpdates: capabilities?.updateModelContext !== undefined,
+    messages: capabilities?.message !== undefined,
+  };
 }
 
-export async function askAbout(saved: Saved): Promise<void> {
-  const result = await app.sendMessage({
-    role: "user",
-    content: [{ type: "text", text: `Describe the selection ${saved.selection_id}.` }],
-  });
-  if (result.isError) throw new Error("The host did not post the message.");
+/** Gives the agent a text to read with the user's next message. It replaces the previous one. */
+export async function updateContext(text: string): Promise<void> {
+  await app.updateModelContext({ content: [{ type: "text", text }] });
+}
+
+/** Posts a message as the user, which makes the agent answer. */
+export async function postMessage(text: string): Promise<void> {
+  const result = await app.sendMessage({ role: "user", content: [{ type: "text", text }] });
+  if (result.isError) throw new Error("the chat app did not post the message.");
 }
 
 /** Returns whether the host did it. It may refuse. */

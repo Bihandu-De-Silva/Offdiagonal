@@ -188,7 +188,11 @@ def open_error_map(run_id: str) -> Annotated[CallToolResult, MapStamp]:
 
 
 def describe_selection(run_id: str, selection_id: str = "latest") -> SelectionReport:
-    """Describe the rows the user selected on the map."""
+    """Describe the rows the user selected on the map.
+
+    Leave out selection_id for the newest selection. That works in every chat app, also in one
+    that doesn't tell you what the user selected.
+    """
     selection = find_selection(open_store(), run_id, selection_id)
     return SelectionReport(
         selection_id=selection.selection_id,

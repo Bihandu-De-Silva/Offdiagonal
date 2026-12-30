@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Points } from "./points";
-import { describeSaved, newestOnly } from "./selection";
+import { contextFor, describeSaved, newestOnly, questionFor } from "./selection";
 
 /** A server that answers only when told to. */
 function slowServer() {
@@ -74,4 +74,14 @@ test("a selection is compared with the rows outside it", () => {
   expect(describe(40, 20)).toEqual(["40 rows, 20 errors", "50.0% wrong, against 12.5% of the other rows"]);
   expect(describe(1, 1)[0]).toBe("1 row, 1 error");
   expect(describe(1000, 140)[1]).toContain("nothing to compare");
+});
+
+test("the agent is told where to look and how many rows there are, and nothing else", () => {
+  const saved = { selection_id: "sel_1", n_rows: 40, n_errors: 1, text: "private" };
+  expect(contextFor("run_1", saved)).toBe(
+    "The user selected 40 rows (1 error) on the error map of run_1. To see them, call " +
+      'describe_selection with run_id "run_1" and selection_id "sel_1".',
+  );
+  expect(questionFor("run_1", saved)).toContain("sel_1 of run_1");
+  expect(contextFor("run_1", undefined)).toContain("cleared");
 });

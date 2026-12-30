@@ -54,3 +54,24 @@ export function describeSaved(saved: Saved, points: Points): [string, string] {
   const otherRate = percent(points.n_errors - saved.n_errors, others);
   return [counts, `${rate} wrong, against ${otherRate} of the other rows`];
 }
+
+/**
+ * What the agent is told. Only the IDs and the counts: the agent gets row text from
+ * describe_selection, which limits how much it returns and marks it as untrusted.
+ */
+export function contextFor(run: string, saved: Saved | undefined): string {
+  if (!saved) return `The user cleared their selection on the error map of ${run}.`;
+  return (
+    `The user selected ${count(saved.n_rows, "row")} (${count(saved.n_errors, "error")}) on the ` +
+    `error map of ${run}. To see them, call describe_selection with run_id "${run}" and ` +
+    `selection_id "${saved.selection_id}".`
+  );
+}
+
+/** Names the selection, so the answer stays about these rows if the user draws again. */
+export function questionFor(run: string, saved: Saved): string {
+  return `What do the rows in ${saved.selection_id} of ${run} have in common?`;
+}
+
+/** For a chat app that doesn't let the view post. "latest" finds the selection. */
+export const QUESTION_TO_TYPE = "What do the rows I just selected have in common?";
