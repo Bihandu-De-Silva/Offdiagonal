@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from platformdirs import user_data_path
 
 from offdiagonal.core import store as store_module
 from offdiagonal.core.store import (
@@ -15,6 +16,7 @@ from offdiagonal.core.store import (
     Split,
     SplitExistsError,
     Store,
+    data_folder,
 )
 
 TRIANGLE = {"kind": "polygon", "points": [[0, 0], [10, 0], [0, 10]]}
@@ -97,6 +99,22 @@ def test_state_survives_reopening(store: Store, run: Run) -> None:
 def test_the_data_folder_can_be_moved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OFFDIAGONAL_HOME", str(tmp_path / "elsewhere"))
     assert Store().folder == tmp_path / "elsewhere"
+
+
+def test_on_windows_the_data_folder_is_outside_app_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Packaged apps get a private copy of AppData, so a terminal and a chat app would differ."""
+    monkeypatch.delenv("OFFDIAGONAL_HOME", raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert data_folder() == tmp_path / ".offdiagonal"
+
+
+def test_elsewhere_the_data_folder_is_the_usual_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OFFDIAGONAL_HOME", raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert data_folder() == user_data_path("offdiagonal", appauthor=False)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no permission bits")

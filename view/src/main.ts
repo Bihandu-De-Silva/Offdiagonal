@@ -1,18 +1,34 @@
 import {
-  askAbout,
   connect,
   fetchPage,
+  hostSupport,
   isLarge,
   openFullscreen,
-  selectMiddleSquare,
-  shareSelection,
-  type Saved,
+  postMessage,
+  saveSelection,
+  updateContext,
 } from "./bridge";
-import { addMapControls } from "./controls";
+import { addMapControls, type Tool } from "./controls";
 import { groupLabels, type ColourBy } from "./groups";
+import type { Gesture } from "./lasso";
 import { showMessage } from "./message";
-import { describeCorrect, describeNumbers, loadPoints, type Points } from "./points";
-import { paint, type Look } from "./render";
+import {
+  describeCorrect,
+  describeNumbers,
+  loadPoints,
+  nearestCluster,
+  type Points,
+} from "./points";
+import { paint, type Look, type Marks } from "./render";
+import {
+  contextFor,
+  describeSaved,
+  newestOnly,
+  QUESTION_TO_TYPE,
+  questionFor,
+  type Region,
+  type Saved,
+} from "./selection";
 import "./style.css";
 import { wholeMap, zoomAt, type View } from "./transform";
 
@@ -29,7 +45,8 @@ const main = find("main");
 const canvas = find<HTMLCanvasElement>("canvas");
 const numbers = find("#numbers");
 const outcome = find("#outcome");
-const selectButton = find<HTMLButtonElement>("#select");
+const counts = find("#counts");
+const clearButton = find<HTMLButtonElement>("#clear");
 const askButton = find<HTMLButtonElement>("#ask");
 const fullscreenButton = find<HTMLButtonElement>("#fullscreen");
 const colourBy = find<HTMLSelectElement>("#colour-by");
@@ -39,6 +56,9 @@ let runId: string | undefined;
 let points: Points | undefined;
 let saved: Saved | undefined;
 let look: Look | undefined;
+let tool: Tool = "lasso";
+let drawing: Marks | undefined;
+let selected: Marks | undefined;
 let view: View = wholeMap(0, 0);
 let frame = 0;
 
@@ -46,7 +66,9 @@ let frame = 0;
 function draw(): void {
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(() => {
-    if (points && look && view.width && view.height) paint(canvas, view, points, look);
+    if (points && look && view.width && view.height) {
+      paint(canvas, view, points, look, drawing ?? selected);
+    }
   });
 }
 
@@ -115,39 +137,93 @@ async function open(run: string): Promise<void> {
   showMessage(numbers, describeNumbers(points));
   find("#correct-label").textContent = describeCorrect(points);
   find("#key").hidden = false;
-  selectButton.disabled = false;
   applyColours();
 }
 
 /** Runs an action and shows its outcome, so a feature the host refuses is visible, not silent. */
-function onClick(button: HTMLButtonElement, action: () => Promise<string>): void {
-  button.addEventListener("click", () => {
-    showMessage(outcome, "Working…");
-    action().then(
-      (text) => showMessage(outcome, text),
-      (error: unknown) => showMessage(outcome, `Failed: ${String(error)}`),
-    );
-  });
+function report(action: Promise<string | undefined>): void {
+  showMessage(outcome, "");
+  action.then(
+    (text) => text !== undefined && showMessage(outcome, text),
+    (error: unknown) => showMessage(outcome, `Failed: ${String(error)}`),
+  );
 }
 
-onClick(selectButton, async () => {
-  if (!runId) return "The map has not loaded yet.";
-  saved = await selectMiddleSquare(runId);
-  askButton.disabled = false;
-  const counts = `Saved ${saved.selection_id}: ${saved.n_rows} rows, ${saved.n_errors} errors.`;
-  try {
-    await shareSelection(saved);
-    return `${counts} The agent's context was updated.`;
-  } catch (error) {
-    // The selection is on disk, so the agent can still find it with "latest".
-    return `${counts} The agent's context was not updated: ${String(error)}`;
+function onClick(button: HTMLButtonElement, action: () => Promise<string>): void {
+  button.addEventListener("click", () => report(action()));
+}
+
+function chooseTool(next: Tool): void {
+  tool = next;
+  main.dataset.tool = tool;
+  find("#lasso").setAttribute("aria-pressed", String(tool === "lasso"));
+  find("#pan").setAttribute("aria-pressed", String(tool === "pan"));
+}
+
+function select(marks: Marks | undefined): void {
+  selected = marks;
+  saved = undefined;
+  saving.forget();
+  showMessage(counts, marks ? "Counting…" : HINT);
+  clearButton.disabled = !marks;
+  askButton.hidden = true;
+  draw();
+}
+
+const HINT = "Draw around some points, or click to select the nearest cluster.";
+const saving = newestOnly(({ run, region }: { run: string; region: Region }) =>
+  saveSelection(run, region),
+);
+
+/** Returns what to tell the user, or nothing if a newer selection took over. */
+async function finishGesture(gesture: Gesture): Promise<string | undefined> {
+  if (!runId || !points) return "The map has not loaded yet.";
+  if (gesture.kind === "nothing") return "That shape was too thin. Draw around some points.";
+  if (gesture.kind === "shape") {
+    select({ kind: "shape", corners: gesture.points.map(([x, y]) => ({ x, y })) });
+    return save(runId, points, { kind: "polygon", points: gesture.points });
   }
-});
+  const cluster = nearestCluster(points, gesture.at);
+  if (cluster === undefined) return "There are no clusters here. Draw around some points.";
+  select({ kind: "cluster", cluster });
+  return save(runId, points, { kind: "cluster", cluster_id: cluster });
+}
+
+async function save(run: string, all: Points, region: Region): Promise<string | undefined> {
+  const answer = await saving.request({ run, region });
+  if (!answer) return undefined;
+  saved = answer;
+  showMessage(counts, ...describeSaved(saved, all));
+  const { messages } = hostSupport();
+  askButton.hidden = !messages;
+  const told = await tellAgent(run, saved);
+  if (saved !== answer) return undefined; // cleared or replaced while the chat app was busy
+  if (!messages) return `To ask about them, type: "${QUESTION_TO_TYPE}"`;
+  return told ? "The agent will see this with your next message." : "";
+}
+
+/**
+ * Returns whether the agent was told. If not, nothing is lost: the selection is on the server,
+ * and describe_selection finds the newest one by itself.
+ */
+async function tellAgent(run: string, selection: Saved | undefined): Promise<boolean> {
+  if (!hostSupport().contextUpdates) return false;
+  try {
+    await updateContext(contextFor(run, selection));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 onClick(askButton, async () => {
-  if (!saved) return "Select something first.";
-  await askAbout(saved);
-  return "Message posted.";
+  if (!saved || !runId) return "Select something first.";
+  try {
+    await postMessage(questionFor(runId, saved));
+    return "Asked. The answer appears in the chat.";
+  } catch {
+    return `The chat app didn't post the question. You can type: "${QUESTION_TO_TYPE}"`;
+  }
 });
 
 onClick(fullscreenButton, async () => {
@@ -164,7 +240,29 @@ find("#reset").addEventListener("click", () =>
   changeView(({ width, height }) => wholeMap(width, height)),
 );
 colourBy.addEventListener("change", applyColours);
-addMapControls(canvas, changeView, () => main.dataset.large === "true");
+find("#lasso").addEventListener("click", () => chooseTool("lasso"));
+find("#pan").addEventListener("click", () => chooseTool("pan"));
+clearButton.addEventListener("click", () => {
+  if (saved && runId) void tellAgent(runId, undefined);
+  select(undefined);
+  showMessage(outcome, "");
+});
+
+const large = () => main.dataset.large === "true";
+addMapControls(canvas, {
+  view: () => view,
+  change: changeView,
+  // The small preview has no lasso: a shape drawn there would be too rough to be useful.
+  tool: () => (large() && points ? tool : "pan"),
+  wheelZooms: large,
+  onPath: (path) => {
+    drawing = path && { kind: "path", corners: path };
+    draw();
+  },
+  onGesture: (gesture) => report(finishGesture(gesture)),
+});
+chooseTool("lasso");
+select(undefined);
 
 new ResizeObserver(resize).observe(canvas);
 window.addEventListener("resize", draw); // also fires when the browser zooms

@@ -72,9 +72,69 @@ main {
   min-height: 420px;
 }
 
+#stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px 16px;
+}
+
+/* The canvas would otherwise stop its box from shrinking. */
+#map {
+  min-width: 0;
+}
+
+[data-large="true"] #stage {
+  flex: 1;
+  min-height: 0;
+}
+
 [data-large="true"] #map {
   flex: 1;
   min-height: 0;
+}
+
+/* Beside the map when there is room, otherwise under it. A fixed size either way, so that the
+   map doesn't jump when the text changes. */
+[data-large="true"] aside {
+  flex: none;
+  height: 156px;
+  overflow-y: auto;
+}
+
+@media (min-width: 640px) {
+  [data-large="true"] #stage {
+    flex-direction: row;
+  }
+
+  [data-large="true"] #map {
+    height: auto; /* all of the row */
+  }
+
+  [data-large="true"] aside {
+    width: 200px;
+    height: auto;
+  }
+}
+
+[data-large="false"] #selection {
+  display: none;
+}
+
+#selection {
+  margin-bottom: 8px;
+}
+
+h2 {
+  margin: 0 0 4px;
+  font-size: 1em;
+}
+
+#counts {
+  margin-bottom: 8px;
+}
+
+[data-large="true"][data-tool="lasso"] canvas {
+  cursor: crosshair;
 }
 
 [data-large="true"] #fullscreen,
@@ -199,6 +259,23 @@ button:enabled:hover {
 
 button:disabled {
   opacity: 0.5;
+}
+
+#tools {
+  display: flex;
+}
+
+#tools button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+#tools button:last-child {
+  margin-left: -1px;
+  border-radius: 0 6px 6px 0;
+}
+
+#tools button[aria-pressed="true"] {
+  background: color-mix(in srgb, currentcolor 16%, transparent);
 }
 
 #legend button {

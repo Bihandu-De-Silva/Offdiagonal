@@ -45,9 +45,16 @@ export function toMap(view: View, screen: Position): Position {
 }
 
 /** The nearest position the server accepts: whole units, inside the map. */
-export function toMapUnits(view: View, screen: Position): Position {
-  const { x, y } = toMap(view, screen);
+export function nearestUnits({ x, y }: Position): Position {
   return { x: clamp(Math.round(x), 0, MAP_MAX), y: clamp(Math.round(y), 0, MAP_MAX) };
+}
+
+export function toMapUnits(view: View, screen: Position): Position {
+  return nearestUnits(toMap(view, screen));
+}
+
+export function mapUnitsPerPixel(view: View): number {
+  return 1 / scale(view);
 }
 
 /** Keeps the middle of the screen on the map, so the points can't be lost. */

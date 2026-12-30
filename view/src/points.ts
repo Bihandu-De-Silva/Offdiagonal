@@ -1,3 +1,5 @@
+import type { Position } from "./transform";
+
 /** What get_map_points returns. Entry n of every list describes the same point. */
 export type Page = {
   x: number[];
@@ -51,4 +53,16 @@ export function describeCorrect(points: Points): string {
   const shown = points.error.filter((error) => error === 0).length;
   const total = points.n_rows - points.n_errors;
   return shown < total ? `correct (sample: ${count(shown)} of ${count(total)})` : "correct";
+}
+
+/** The cluster of the drawn point nearest to a place, or undefined if nothing is in a cluster. */
+export function nearestCluster(points: Points, at: Position): number | undefined {
+  let nearest = Infinity;
+  let found: number | undefined;
+  points.cluster.forEach((cluster, n) => {
+    if (cluster < 0) return;
+    const away = Math.hypot((points.x[n] ?? 0) - at.x, (points.y[n] ?? 0) - at.y);
+    if (away < nearest) [nearest, found] = [away, cluster];
+  });
+  return found;
 }

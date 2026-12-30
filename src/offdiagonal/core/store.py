@@ -14,6 +14,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import sys
 import time
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
@@ -153,8 +154,17 @@ class Split:
 
 
 def data_folder() -> Path:
-    home = os.environ.get("OFFDIAGONAL_HOME")
-    return Path(home) if home else user_data_path("offdiagonal", appauthor=False)
+    """OFFDIAGONAL_HOME if set, otherwise the usual place for a program's data.
+
+    Windows is different. An app installed as a package, as Claude Desktop can be, gets a private
+    copy of AppData, for itself and the programs it starts. A run built in a terminal would then
+    be missing from the chat. A folder directly in the user's home is the same for both.
+    """
+    if home := os.environ.get("OFFDIAGONAL_HOME"):
+        return Path(home)
+    if sys.platform == "win32":
+        return Path.home() / ".offdiagonal"
+    return user_data_path("offdiagonal", appauthor=False)
 
 
 class Store:

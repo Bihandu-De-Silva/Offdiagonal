@@ -11,6 +11,11 @@
         <p id="numbers" role="status">Loading the map…</p>
         <button id="fullscreen" type="button">Open map</button>
         <div id="toolbar">
+          <span id="tools" role="group" aria-label="What dragging does">
+            <button id="lasso" type="button" aria-pressed="true">Lasso</button>
+            <button id="pan" type="button" aria-pressed="false">Pan</button>
+          </span>
+          <button id="clear" type="button" disabled>Clear</button>
           <label>
             Colour by
             <select id="colour-by">
@@ -21,13 +26,23 @@
           <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
           <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
           <button id="reset" type="button">Reset</button>
-          <button id="select" type="button" disabled>Select the middle square</button>
-          <button id="ask" type="button" disabled>Ask about it</button>
         </div>
       </div>
-      <div id="outcome" role="status"></div>
-      <div id="map">
-        <canvas role="img" aria-label="Map of the rows. Similar texts sit close together."></canvas>
+      <div id="stage">
+        <div id="map">
+          <canvas
+            role="img"
+            aria-label="Map of the rows. Similar texts sit close together."
+          ></canvas>
+        </div>
+        <aside>
+          <section id="selection" aria-labelledby="selection-title">
+            <h2 id="selection-title">Selection</h2>
+            <div id="counts" role="status"></div>
+            <button id="ask" type="button" hidden>Ask about these</button>
+          </section>
+          <div id="outcome" role="status"></div>
+        </aside>
       </div>
       <div id="key" hidden>
         <ul id="legend" aria-label="Errors by label. Press one to highlight it."></ul>

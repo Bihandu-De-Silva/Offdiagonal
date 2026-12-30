@@ -1,6 +1,6 @@
 [project]
 name = "offdiagonal"
-version = "0.0.1"
+version = "0.1.0"
 description = "Circle your model's mistakes. Your agent sees what you circled."
 readme = "README.md"
 license = "MIT"

@@ -1,0 +1,24 @@
+{
+  "get_map_points": {
+    "x": [1000, 1200, 1100, 3000, 3100],
+    "y": [1000, 1000, 1200, 3000, 3000],
+    "error": [1, 1, 0, 1, 0],
+    "y_true": [0, 0, 0, 1, 1],
+    "y_pred": [1, 1, 0, 0, 1],
+    "cluster": [0, 0, 0, 7, 7],
+    "labels": ["billing", "returns"],
+    "n_rows": 1000,
+    "n_errors": 140,
+    "next_cursor": null
+  },
+  "save_selection": {
+    "selection_id": "sel_00000000000000aa",
+    "n_rows": 40,
+    "n_errors": 20
+  },
+  "polygon": {
+    "kind": "polygon",
+    "points": [[600, 600], [1600, 600], [1600, 1600], [600, 1600]]
+  },
+  "cluster": { "kind": "cluster", "cluster_id": 7 }
+}

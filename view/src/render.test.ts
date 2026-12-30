@@ -4,7 +4,7 @@ import type { Points } from "./points";
 import { drawMap } from "./render";
 import { wholeMap, zoomAt, type View } from "./transform";
 
-const COLOURS = { surface: "white", neutral: "grey", groups: ["blue", "orange"] };
+const COLOURS = { surface: "white", neutral: "grey", ink: "black", groups: ["blue", "orange"] };
 
 // An error with true label 0, an error with true label 1, and a correct row.
 const POINTS: Points = {
