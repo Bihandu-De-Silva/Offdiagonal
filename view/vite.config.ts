@@ -9,5 +9,5 @@ export default defineConfig({
     emptyOutDir: true,
     rolldownOptions: { input: "map.html" },
   },
-  test: { environment: "jsdom" },
+  test: { environment: "jsdom", include: ["src/**/*.test.ts"] },
 });

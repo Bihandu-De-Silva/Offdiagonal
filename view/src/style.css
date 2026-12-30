@@ -97,13 +97,17 @@ main {
    map doesn't jump when the text changes. */
 [data-large="true"] aside {
   flex: none;
-  height: 128px;
+  height: 156px;
   overflow-y: auto;
 }
 
 @media (min-width: 640px) {
   [data-large="true"] #stage {
     flex-direction: row;
+  }
+
+  [data-large="true"] #map {
+    height: auto; /* all of the row */
   }
 
   [data-large="true"] aside {

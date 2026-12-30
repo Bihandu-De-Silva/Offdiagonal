@@ -9,6 +9,7 @@ dist/
 
 # View
 node_modules/
+view/test-results/
 src/offdiagonal/static/map.html
 
 # Local data and secrets

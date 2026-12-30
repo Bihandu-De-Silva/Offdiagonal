@@ -5,7 +5,7 @@ import tseslint from "typescript-eslint";
 const useTextContent = "Dataset text is untrusted. Use textContent.";
 
 export default defineConfig(
-  globalIgnores(["dist"]),
+  globalIgnores(["dist", "test-results"]),
   js.configs.recommended,
   tseslint.configs.strict,
   {

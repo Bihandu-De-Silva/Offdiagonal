@@ -56,3 +56,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # The version of the browser belongs to the version of Playwright in package-lock.json.
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run e2e
