@@ -6,11 +6,10 @@ import {
   openFullscreen,
   saveSelection,
   shareSelection,
-  type Saved,
 } from "./bridge";
 import { addMapControls, type Tool } from "./controls";
 import { groupLabels, type ColourBy } from "./groups";
-import type { Gesture, Shape } from "./lasso";
+import type { Gesture } from "./lasso";
 import { showMessage } from "./message";
 import {
   describeCorrect,
@@ -20,6 +19,7 @@ import {
   type Points,
 } from "./points";
 import { paint, type Look, type Marks } from "./render";
+import { describeSaved, newestOnly, type Region, type Saved } from "./selection";
 import "./style.css";
 import { wholeMap, zoomAt, type View } from "./transform";
 
@@ -36,6 +36,7 @@ const main = find("main");
 const canvas = find<HTMLCanvasElement>("canvas");
 const numbers = find("#numbers");
 const outcome = find("#outcome");
+const counts = find("#counts");
 const clearButton = find<HTMLButtonElement>("#clear");
 const askButton = find<HTMLButtonElement>("#ask");
 const fullscreenButton = find<HTMLButtonElement>("#fullscreen");
@@ -131,10 +132,10 @@ async function open(run: string): Promise<void> {
 }
 
 /** Runs an action and shows its outcome, so a feature the host refuses is visible, not silent. */
-function report(action: Promise<string>): void {
-  showMessage(outcome, "Working…");
+function report(action: Promise<string | undefined>): void {
+  showMessage(outcome, "");
   action.then(
-    (text) => showMessage(outcome, text),
+    (text) => text !== undefined && showMessage(outcome, text),
     (error: unknown) => showMessage(outcome, `Failed: ${String(error)}`),
   );
 }
@@ -153,34 +154,44 @@ function chooseTool(next: Tool): void {
 function select(marks: Marks | undefined): void {
   selected = marks;
   saved = undefined;
+  saving.forget();
+  showMessage(counts, marks ? "Counting…" : HINT);
   clearButton.disabled = !marks;
-  askButton.disabled = true;
+  askButton.hidden = true;
   draw();
 }
 
-async function finishGesture(gesture: Gesture): Promise<string> {
+const HINT = "Draw around some points, or click to select the nearest cluster.";
+const saving = newestOnly(({ run, region }: { run: string; region: Region }) =>
+  saveSelection(run, region),
+);
+
+/** Returns what to tell the user, or nothing if a newer selection took over. */
+async function finishGesture(gesture: Gesture): Promise<string | undefined> {
   if (!runId || !points) return "The map has not loaded yet.";
   if (gesture.kind === "nothing") return "That shape was too thin. Draw around some points.";
-  if (gesture.kind === "click") {
-    const cluster = nearestCluster(points, gesture.at);
-    if (cluster === undefined) return "There are no clusters here. Draw around some points.";
-    select({ kind: "cluster", cluster });
-    return "This is the nearest cluster. It isn't saved yet: draw around it to select it."; // issue 12
+  if (gesture.kind === "shape") {
+    select({ kind: "shape", corners: gesture.points.map(([x, y]) => ({ x, y })) });
+    return save(runId, points, { kind: "polygon", points: gesture.points });
   }
-  select({ kind: "shape", corners: gesture.points.map(([x, y]) => ({ x, y })) });
-  return save(runId, gesture.points);
+  const cluster = nearestCluster(points, gesture.at);
+  if (cluster === undefined) return "There are no clusters here. Draw around some points.";
+  select({ kind: "cluster", cluster });
+  return save(runId, points, { kind: "cluster", cluster_id: cluster });
 }
 
-async function save(run: string, shape: Shape): Promise<string> {
-  saved = await saveSelection(run, shape);
-  askButton.disabled = false;
-  const counts = `Saved ${saved.selection_id}: ${saved.n_rows} rows, ${saved.n_errors} errors.`;
+async function save(run: string, all: Points, region: Region): Promise<string | undefined> {
+  const answer = await saving.request({ run, region });
+  if (!answer) return undefined;
+  saved = answer;
+  showMessage(counts, ...describeSaved(saved, all));
+  askButton.hidden = false;
   try {
     await shareSelection(saved);
-    return `${counts} The agent's context was updated.`;
+    return "The agent's context was updated.";
   } catch (error) {
     // The selection is on disk, so the agent can still find it with "latest".
-    return `${counts} The agent's context was not updated: ${String(error)}`;
+    return `The agent's context was not updated: ${String(error)}`;
   }
 }
 
@@ -225,6 +236,7 @@ addMapControls(canvas, {
   onGesture: (gesture) => report(finishGesture(gesture)),
 });
 chooseTool("lasso");
+select(undefined);
 
 new ResizeObserver(resize).observe(canvas);
 window.addEventListener("resize", draw); // also fires when the browser zooms

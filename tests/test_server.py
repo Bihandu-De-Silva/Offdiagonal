@@ -10,7 +10,7 @@ from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp_types import CallToolResult
 
-from offdiagonal.core.store import Store
+from offdiagonal.core.store import NotFoundError, Store
 from offdiagonal.server.app import VIEW_URI, mcp
 
 pytestmark = pytest.mark.anyio
@@ -152,6 +152,51 @@ async def test_a_selection_counts_explore_rows_and_reaches_another_session(run_i
     saved = await answer("save_selection", run_id=run_id, region=square(0, 200))
     assert (saved["n_rows"], saved["n_errors"]) == (2, 1)
     assert await answer("describe_selection", run_id=run_id) == saved
+
+
+async def test_a_selection_counts_rows_that_the_map_did_not_draw(save_run: SaveRun) -> None:
+    """5,000 correct rows in one place, more than the map ever gets."""
+    rows = [(100, 100, "a", "a", False, 0, "c") for _ in range(5_000)]
+    rows += [(100, 100, "a", "b", True, 0, "c")]  # an error in the confirm half
+    run_id = save_run(rows)
+
+    page = await answer("get_map_points", run_id=run_id)
+    assert len(page["x"]) == 4_000
+    for region in (square(0, 200), {"kind": "cluster", "cluster_id": 0}):
+        saved = await answer("save_selection", run_id=run_id, region=region)
+        assert (saved["n_rows"], saved["n_errors"]) == (5_000, 0)
+
+
+async def test_a_cluster_can_be_selected(run_id: str) -> None:
+    region = {"kind": "cluster", "cluster_id": 0}
+    saved = await answer("save_selection", run_id=run_id, region=region)
+    assert (saved["n_rows"], saved["n_errors"]) == (2, 1)
+    # Cluster 8 has only confirm rows and cluster 99 has none. The answer must not differ.
+    errors = [
+        await call("save_selection", run_id=run_id, region={"kind": "cluster", "cluster_id": n})
+        for n in (8, 99)
+    ]
+    assert "EMPTY_SELECTION" in str(errors[0].content)
+    assert errors[0].content == errors[1].content
+
+
+@pytest.mark.parametrize(
+    "region",
+    [
+        {"kind": "polygon", "points": [[0, 0], [4096, 0], [0, 10]]},
+        {"kind": "polygon", "points": [[0, 0], [-1, 0], [0, 10]]},
+        {"kind": "polygon", "points": [[0, 0], [10, 0]]},
+        {"kind": "polygon", "points": [[n, n % 7] for n in range(201)]},
+        {"kind": "cluster", "cluster_id": -1},
+        {"kind": "everything"},
+    ],
+)
+async def test_a_region_the_view_would_never_send_is_refused(
+    store: Store, run_id: str, region: dict[str, object]
+) -> None:
+    assert (await call("save_selection", run_id=run_id, region=region)).is_error
+    with pytest.raises(NotFoundError):
+        store.get_selection(run_id)
 
 
 async def test_latest_means_the_newest_selection(run_id: str) -> None:

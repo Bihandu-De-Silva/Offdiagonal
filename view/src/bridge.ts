@@ -4,10 +4,8 @@ import {
   applyHostStyleVariables,
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
-import type { Shape } from "./lasso";
 import type { Page } from "./points";
-
-export type Saved = { selection_id: string; n_rows: number; n_errors: number };
+import type { Region, Saved } from "./selection";
 
 const app = new App(
   { name: "offdiagonal-map", version: "0.0.1" },
@@ -80,8 +78,7 @@ export async function fetchPage(runId: string, cursor: number): Promise<Page> {
   return (await callTool("get_map_points", { run_id: runId, cursor })) as Page;
 }
 
-export async function saveSelection(runId: string, points: Shape): Promise<Saved> {
-  const region = { kind: "polygon", points };
+export async function saveSelection(runId: string, region: Region): Promise<Saved> {
   return (await callTool("save_selection", { run_id: runId, region })) as Saved;
 }
 

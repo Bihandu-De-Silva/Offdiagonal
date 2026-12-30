@@ -72,9 +72,61 @@ main {
   min-height: 420px;
 }
 
+#stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px 16px;
+}
+
+/* The canvas would otherwise stop its box from shrinking. */
+#map {
+  min-width: 0;
+}
+
+[data-large="true"] #stage {
+  flex: 1;
+  min-height: 0;
+}
+
 [data-large="true"] #map {
   flex: 1;
   min-height: 0;
+}
+
+/* Beside the map when there is room, otherwise under it. A fixed size either way, so that the
+   map doesn't jump when the text changes. */
+[data-large="true"] aside {
+  flex: none;
+  height: 128px;
+  overflow-y: auto;
+}
+
+@media (min-width: 640px) {
+  [data-large="true"] #stage {
+    flex-direction: row;
+  }
+
+  [data-large="true"] aside {
+    width: 200px;
+    height: auto;
+  }
+}
+
+[data-large="false"] #selection {
+  display: none;
+}
+
+#selection {
+  margin-bottom: 8px;
+}
+
+h2 {
+  margin: 0 0 4px;
+  font-size: 1em;
+}
+
+#counts {
+  margin-bottom: 8px;
 }
 
 [data-large="true"][data-tool="lasso"] canvas {
