@@ -149,7 +149,6 @@ What limits this today:
 - There is no telemetry.
 
 Runs are saved on your computer: on Windows in `.offdiagonal` in your user folder, elsewhere in your system's usual folder for program data. `OFFDIAGONAL_HOME` changes that.
-
 Planned for when you can load your own files: the server will only open files in folders you have allowed.
 
 Two risks remain. The working copy of the data on your disk is not encrypted. And text in a dataset can contain instructions aimed at the agent (prompt injection). The design reduces that risk but can't remove it.
