@@ -13,7 +13,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from offdiagonal.core.points import POINT_COLUMNS, choose_points
 from offdiagonal.core.selection import rows_in_region
 from offdiagonal.server.errors import find_ready_run, open_store, tool_error
-from offdiagonal.server.tools_model import SelectionReport
 
 Coord = Annotated[int, Field(ge=0, le=4095)]
 
@@ -29,6 +28,12 @@ class Cluster(BaseModel):
 
 
 Region = Annotated[Polygon | Cluster, Field(discriminator="kind")]
+
+
+class SavedSelection(BaseModel):
+    selection_id: str
+    n_rows: int
+    n_errors: int
 
 
 class MapPoints(BaseModel):
@@ -72,7 +77,7 @@ def get_map_points(
     )
 
 
-def save_selection(run_id: str, region: Region) -> SelectionReport:
+def save_selection(run_id: str, region: Region) -> SavedSelection:
     """Store what the user selected on the map: a shape they drew, or a whole cluster."""
     store = open_store()
     find_ready_run(store, run_id)
@@ -92,6 +97,6 @@ def save_selection(run_id: str, region: Region) -> SelectionReport:
         n_rows=int(selected.sum()),
         n_errors=int((selected & is_error).sum()),
     )
-    return SelectionReport(
+    return SavedSelection(
         selection_id=saved.selection_id, n_rows=saved.n_rows, n_errors=saved.n_errors
     )

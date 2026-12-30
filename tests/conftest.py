@@ -33,7 +33,11 @@ def save_run(store: Store) -> Callable[[list[Row]], str]:
         run_id = store.create_run("Test", "test.csv", "abc123", {"seed": 0}).run_id
         store.save_split(run_id, Split(0, np.array(confirm, dtype=np.bool_)))
         store.save_arrays(run_id, "coords", {"xy": np.array([x, y], dtype=np.uint16).T})
-        texts = [f"text of row {row}" for row in range(len(rows))]
+        # The word "hidden" lets a test find out whether a confirm row was shown.
+        texts = [
+            f"{'hidden ' if held_out else ''}text of row {row}"
+            for row, held_out in enumerate(confirm)
+        ]
         store.save_rows(
             run_id,
             {
