@@ -1,4 +1,8 @@
-"""Loading a file from the chat, with the real worker."""
+"""Loading a file from the chat, with the real worker.
+
+A chat app either asks about the run ID again and again, or gets a task of the protocol. The tests
+that use `chat` run both ways, because both must lead to the same.
+"""
 
 import csv
 import logging
@@ -16,6 +20,7 @@ from mcp_types import CallToolResult
 from offdiagonal import runs
 from offdiagonal.core.store import Store
 from offdiagonal.server.app import mcp
+from tests.tasks_client import TaskHandle, TasksClient
 
 pytestmark = pytest.mark.anyio
 
@@ -73,7 +78,48 @@ async def finished(run_id: str) -> dict[str, Any]:
     return report
 
 
-async def test_a_file_goes_from_the_chat_to_a_described_selection(folder: Path) -> None:
+class Chat:
+    """Loads files in one of the two ways."""
+
+    def __init__(self, tasks: bool) -> None:
+        self.tasks = tasks
+
+    async def start(self, **arguments: object) -> str:
+        """Returns at once with the run ID, which is also the ID of the task."""
+        if not self.tasks:
+            return (await answer("load_predictions", **arguments))["run_id"]
+        async with Client(mcp, extensions=[TasksClient()]) as client:
+            result: object = await client.session.call_tool(
+                "load_predictions", arguments, allow_claimed=True
+            )
+        if isinstance(result, TaskHandle):
+            return result.task_id
+        assert isinstance(result, CallToolResult)
+        assert result.structured_content, result.content
+        return result.structured_content["run_id"]
+
+    async def load(self, **arguments: object) -> tuple[dict[str, Any], str]:
+        """Waits for the end. Returns what the tool said, and why it failed, if it did."""
+        if not self.tasks:
+            loaded = await answer("load_predictions", **arguments)
+            report = await finished(loaded["run_id"])
+            failed = report["runs"][0]["status"] != "ready"
+            return loaded, report["summary"] if failed else ""
+        waiting = TasksClient()
+        async with Client(mcp, extensions=[waiting]) as client:
+            result = await client.call_tool("load_predictions", arguments)
+        if result.is_error:
+            return {"run_id": waiting.seen[0]["taskId"]}, str(result.content)
+        assert result.structured_content
+        return result.structured_content, ""
+
+
+@pytest.fixture(params=["run ID", "task"])
+def chat(request: pytest.FixtureRequest) -> Chat:
+    return Chat(tasks=request.param == "task")
+
+
+async def test_a_file_goes_from_the_chat_to_a_described_selection(folder: Path, chat: Chat) -> None:
     rows = [*tickets(60), ("no label", "", "a")]
     write(folder / "mine.csv", rows, "message,label,y_pred")
 
@@ -82,12 +128,15 @@ async def test_a_file_goes_from_the_chat_to_a_described_selection(folder: Path) 
     assert "Suggested mapping" in str(refused.content)
 
     mapping = {"text": "message", "y_true": "label"}
-    loaded = await answer("load_predictions", path="mine.csv", columns=mapping, name="My\nmodel")
+    loaded, problem = await chat.load(path="mine.csv", columns=mapping, name="My\nmodel")
+    assert problem == ""
     run_id = loaded["run_id"]
     assert loaded["name"] == "My model"
     assert loaded["columns"] == {**mapping, "y_pred": "y_pred"}
 
-    report = await finished(run_id)
+    assert loaded["other_columns"] == []
+
+    report = await answer("get_run", run_id=run_id)
     assert report["runs"][0]["status"] == "ready", report
     assert report["accuracy"] == 0.8
     assert any("Left out 1 row" in warning for warning in report["warnings"])
@@ -101,16 +150,23 @@ async def test_a_file_goes_from_the_chat_to_a_described_selection(folder: Path) 
     ]
 
 
-async def test_a_problem_found_later_reaches_the_agent(folder: Path) -> None:
+async def test_a_problem_found_later_reaches_the_agent(folder: Path, chat: Chat) -> None:
     write(folder / "perfect.csv", [("text", "a", "a")] * 5)
-    run_id = (await answer("load_predictions", path="perfect.csv"))["run_id"]
-    report = await finished(run_id)
-    assert "y_pred isn't a copy of y_true" in report["summary"]
-    assert "worker.log" in report["summary"]
+    loaded, problem = await chat.load(path="perfect.csv")
+    run_id = loaded["run_id"]
+    assert "y_pred isn't a copy of y_true" in problem
+    assert "worker.log" in problem
     failed = await call("open_error_map", run_id=run_id)
     assert "RUN_FAILED" in str(failed.content)
     # A run that failed is not used again.
-    assert (await answer("load_predictions", path="perfect.csv"))["run_id"] != run_id
+    assert await chat.start(path="perfect.csv") != run_id
+
+
+async def test_the_other_columns_are_named(folder: Path, chat: Chat) -> None:
+    rows = [f"ticket {n % 9} about {n},a,{'ab'[n % 5 == 0]},{n % 3}" for n in range(30)]
+    (folder / "more.csv").write_text("\n".join(["text,y_true,y_pred,the topic", *rows]))
+    loaded, _ = await chat.load(path="more.csv")
+    assert loaded["other_columns"] == ["the topic"]
 
 
 async def test_warnings_do_not_name_labels_of_held_out_rows(folder: Path) -> None:
@@ -130,24 +186,24 @@ async def test_warnings_do_not_name_labels_of_held_out_rows(folder: Path) -> Non
 
 
 async def test_the_same_file_and_settings_give_the_same_run(
-    folder: Path, monkeypatch: pytest.MonkeyPatch
+    folder: Path, chat: Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     no_worker(monkeypatch)
     write(folder / "mine.csv", tickets(20))
     write(folder / "copy.csv", tickets(20))
     write(folder / "other.csv", tickets(21))
-    first = await answer("load_predictions", path="mine.csv")
-    again = await answer("load_predictions", path="copy.csv", columns={"text": "text"})
-    assert again["run_id"] == first["run_id"]
+    first = await chat.start(path="mine.csv")
+    assert await chat.start(path="copy.csv", columns={"text": "text"}) == first
+    again = await answer("load_predictions", path="copy.csv")
     assert "already being loaded" in again["summary"]
-    Store().finish_run(first["run_id"], 20, 4)
+    Store().finish_run(first, 20, 4)
     ready = await answer("load_predictions", path="mine.csv")
-    assert (ready["run_id"], ready["status"]) == (first["run_id"], "ready")
+    assert (ready["run_id"], ready["status"]) == (first, "ready")
+    assert await chat.start(path="mine.csv") == first
 
-    assert (await answer("load_predictions", path="other.csv"))["run_id"] != first["run_id"]
+    assert await chat.start(path="other.csv") != first
     swapped = {"y_true": "y_pred", "y_pred": "y_true"}
-    different = await answer("load_predictions", path="mine.csv", columns=swapped)
-    assert different["run_id"] != first["run_id"]
+    assert await chat.start(path="mine.csv", columns=swapped) != first
 
 
 @pytest.mark.parametrize("kind", ["csv", "parquet"])
@@ -173,7 +229,7 @@ async def test_a_file_of_50_000_rows_is_accepted_within_a_second(
 
 
 async def test_only_the_demo_loads_without_an_allowed_folder(
-    folder: Path, monkeypatch: pytest.MonkeyPatch
+    folder: Path, chat: Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     no_worker(monkeypatch)
     path = write(folder / "mine.csv", tickets(20))
@@ -181,9 +237,9 @@ async def test_only_the_demo_loads_without_an_allowed_folder(
     refused = await call("load_predictions", path=str(path))
     assert "PATH_NOT_ALLOWED" in str(refused.content)
     assert Store().list_runs() == []
-    demo = await answer("load_predictions", path="demo")
-    assert demo["name"] == "Demo tickets"
-    assert (await answer("load_predictions", path="Demo "))["run_id"] == demo["run_id"]
+    demo = await chat.start(path="demo")
+    assert Store().get_run(demo).name == "Demo tickets"
+    assert await chat.start(path="Demo ") == demo
 
 
 async def test_a_wrong_setting_is_reported_at_once(

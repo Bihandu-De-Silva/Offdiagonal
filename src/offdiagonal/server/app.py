@@ -14,6 +14,7 @@ from mcp_types import ToolAnnotations
 
 from offdiagonal import __version__
 from offdiagonal.server import tools_findings, tools_model, tools_view
+from offdiagonal.server.tasks import Tasks
 
 VIEW_URI = "ui://offdiagonal/map.html"
 VIEW_FILE = Path(__file__).parents[1] / "static" / "map.html"
@@ -71,7 +72,7 @@ mcp = MCPServer(
     "offdiagonal",
     version=__version__,
     instructions=INSTRUCTIONS,
-    extensions=[apps, Skills(SKILLS_FOLDER / "error-analysis")],
+    extensions=[apps, Skills(SKILLS_FOLDER / "error-analysis"), Tasks()],
     log_level=None,  # its own logs would show full paths: see core/logs.py
 )
 mcp.tool()(tools_model.load_predictions)

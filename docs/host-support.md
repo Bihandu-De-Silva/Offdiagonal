@@ -29,6 +29,12 @@ The [list of the Model Context Protocol](https://modelcontextprotocol.io/extensi
 
 Claude Code can't show views. The analysis works there without the map.
 
+## Tasks
+
+With [tasks](https://modelcontextprotocol.io/extensions/tasks/overview), a chat app waits for a slow tool by itself, and the agent doesn't have to ask about the run again and again. Offdiagonal offers this for `load_predictions`, but only to an app that declares it with the newest protocol (2026-07-28). Every other app gets the run ID at once, as before.
+
+The same list, read on 31 December 2026, names Claude on the web, Claude Code, Kiro, Glean, MCPJam and MCP Inspector for tasks, among others. **It doesn't name Claude Desktop**, which also used the older protocol when we checked. The Python SDK (2.4.1, the newest version that day) has no tasks yet, so `server/tasks.py` holds the server's side of them. None of these apps was tried with it, only the test client in `tests/tasks_client.py`.
+
 ## The desktop extension
 
 | | Windows 11 | macOS, Apple processor | Linux |

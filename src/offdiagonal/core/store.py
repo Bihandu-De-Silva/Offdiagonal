@@ -426,6 +426,15 @@ class Store:
             (INTERRUPTED, run_id),
         )
 
+    def cancel_run(self, run_id: str) -> Run:
+        """Mark a run that the user no longer wants. A worker that has it stops by itself."""
+        return self._update_run(
+            "UPDATE runs SET status = 'cancelled', error_code = 'CANCELLED',"
+            " error_message = 'It was stopped from a chat app'"
+            " WHERE run_id = ? AND status IN ('queued', 'running') RETURNING *",
+            (run_id,),
+        )
+
     def _update_run(self, sql: str, values: tuple[str | float, ...]) -> Run:
         """Run one of the fixed statements above. The run ID is the last value.
 
