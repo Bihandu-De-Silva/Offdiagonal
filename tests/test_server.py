@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -9,11 +10,14 @@ import pytest
 from mcp import Client, StdioServerParameters
 from mcp.client.extension import advertise
 from mcp.client.stdio import stdio_client
+from mcp.extensions.skills.client import SkillsClientExtension
 from mcp.server.apps import EXTENSION_ID
 from mcp_types import CallToolResult, TextContent
 
 from offdiagonal.core.store import NotFoundError, Store
-from offdiagonal.server.app import VIEW_URI, mcp
+from offdiagonal.server.app import SKILLS_FOLDER, VIEW_URI, mcp
+
+SKILL = SKILLS_FOLDER / "error-analysis" / "SKILL.md"
 
 pytestmark = pytest.mark.anyio
 
@@ -76,6 +80,20 @@ async def test_the_host_is_told_which_tools_exist_and_who_may_see_them() -> None
         assert (tools[name].meta or {})["ui"]["visibility"] == ["app"]
     assert all(tool.output_schema for tool in tools.values())
     assert view.mime_type == "text/html;profile=mcp-app"
+
+
+async def test_a_client_that_supports_skills_gets_the_workflow() -> None:
+    async with Client(mcp, extensions=[SkillsClientExtension()]) as client:
+        skills = client.extension(SkillsClientExtension)
+        (skill,) = (await skills.list_skills()).skills
+        file = await skills.read_file(skill)
+        tools = {tool.name for tool in (await client.list_tools()).tools}
+    assert skill.frontmatter["name"] == "error-analysis"
+    text = file.content.decode("utf-8")
+    assert "Test with test_hypothesis" in text
+    # Every tool it names exists.
+    named = set(re.findall(r"\b(?:[a-z]+_)+[a-z]+\b", SKILL.read_text("utf-8")))
+    assert named - tools == {"test_id", "not_supported"}
 
 
 async def test_get_run_describes_a_ready_run(run_id: str) -> None:

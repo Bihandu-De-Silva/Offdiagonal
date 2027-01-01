@@ -6,6 +6,7 @@ carries only protocol messages.
 
 from pathlib import Path
 
+from mcp.extensions.skills.server import Skills  # not re-exported by the package
 from mcp.server.apps import APP_MIME_TYPE, Apps
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.resources import TextResource
@@ -16,11 +17,13 @@ from offdiagonal.server import tools_findings, tools_model, tools_view
 
 VIEW_URI = "ui://offdiagonal/map.html"
 VIEW_FILE = Path(__file__).parents[1] / "static" / "map.html"
+SKILLS_FOLDER = Path(__file__).parents[1] / "skills"
 VIEW_MISSING = (
     "<!doctype html><title>Offdiagonal</title>"
     "<p>The view has not been built. Run <code>npm run build</code> in the view folder, "
     "then restart the server.</p>"
 )
+# A short version of the skill, for the many chat apps that can't load skills yet.
 INSTRUCTIONS = (
     "Shows a map of a text classifier's errors. Load the user's file with load_predictions, or "
     "call get_run to find an earlier run. Then show it with open_error_map, which also shows the "
@@ -67,7 +70,7 @@ mcp = MCPServer(
     "offdiagonal",
     version=__version__,
     instructions=INSTRUCTIONS,
-    extensions=[apps],
+    extensions=[apps, Skills(SKILLS_FOLDER / "error-analysis")],
     log_level=None,  # its own logs would show full paths: see core/logs.py
 )
 mcp.tool()(tools_model.load_predictions)
