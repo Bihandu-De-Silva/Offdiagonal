@@ -113,9 +113,9 @@ def test_on_windows_the_data_folder_is_outside_app_data(
     assert data_folder() == tmp_path / ".offdiagonal"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="platformdirs can't pretend to be elsewhere")
 def test_elsewhere_the_data_folder_is_the_usual_one(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OFFDIAGONAL_HOME", raising=False)
-    monkeypatch.setattr(sys, "platform", "linux")
     assert data_folder() == user_data_path("offdiagonal", appauthor=False)
 
 
