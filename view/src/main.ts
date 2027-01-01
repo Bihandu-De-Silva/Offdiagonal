@@ -1,5 +1,7 @@
 import {
+  confirmMode,
   connect,
+  fetchModes,
   fetchPage,
   hostSupport,
   isLarge,
@@ -12,6 +14,7 @@ import { addMapControls, type Tool } from "./controls";
 import { groupLabels, type ColourBy } from "./groups";
 import type { Gesture } from "./lasso";
 import { showMessage } from "./message";
+import { showModes, type Mode } from "./modes";
 import {
   describeCorrect,
   describeNumbers,
@@ -35,6 +38,7 @@ import { wholeMap, zoomAt, type View } from "./transform";
 
 const PATIENCE_MS = 15_000;
 const BUTTON_ZOOM = 1.6;
+const NEWS_MS = 5_000;
 
 function find<T extends HTMLElement>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -52,6 +56,7 @@ const askButton = find<HTMLButtonElement>("#ask");
 const fullscreenButton = find<HTMLButtonElement>("#fullscreen");
 const colourBy = find<HTMLSelectElement>("#colour-by");
 const legend = find("#legend");
+const modesSection = find("#modes");
 
 let runId: string | undefined;
 let points: Points | undefined;
@@ -86,6 +91,7 @@ function resize(): void {
 function setLarge(large: boolean): void {
   main.dataset.large = String(large);
   draw();
+  void lookForNews();
 }
 
 function applyColours(): void {
@@ -139,6 +145,34 @@ async function open(run: string): Promise<void> {
   find("#correct-label").textContent = describeCorrect(points);
   find("#key").hidden = false;
   applyColours();
+  await lookForNews();
+}
+
+let shownModes = "[]";
+
+/**
+ * The agent saves failure modes in the chat, and nothing tells the view about it. So it asks,
+ * while the user can see the list. If that fails, the next time comes soon.
+ */
+async function lookForNews(): Promise<void> {
+  if (!runId || !points || !large() || document.hidden) return;
+  const modes = await fetchModes(runId).catch(() => undefined);
+  if (modes) updateModes(modes);
+}
+
+function updateModes(modes: Mode[]): void {
+  // Only when something changed, or a button would lose the focus every few seconds.
+  if (shownModes === (shownModes = JSON.stringify(modes))) return;
+  showModes(modesSection, modes, (mode) =>
+    report(
+      confirmMode(mode.mode_id).then((confirmed) => {
+        updateModes(modes.map((other) => (other === mode ? confirmed : other)));
+        return `Confirmed: ${confirmed.name}`;
+      }).finally(() => {
+        shownModes = ""; // the next look draws the list again, so a failed button works again
+      }),
+    ),
+  );
 }
 
 function showProgress(text: string): void {
@@ -274,6 +308,8 @@ select(undefined);
 new ResizeObserver(resize).observe(canvas);
 window.addEventListener("resize", draw); // also fires when the browser zooms
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+
+setInterval(() => void lookForNews(), NEWS_MS);
 
 setTimeout(() => {
   if (!runId && main.dataset.state === "loading") {

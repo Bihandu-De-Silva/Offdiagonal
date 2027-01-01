@@ -22,6 +22,8 @@ export type Options = {
   started?: string;
   /** Answers save_selection. The default answers at once with the numbers in contract.json. */
   save?: () => Promise<Record<string, unknown>>;
+  /** What get_map_state answers. The view asks again every few seconds. */
+  state?: () => object;
 };
 
 /** Everything the server sends back has text for the agent and data for the view. */
@@ -37,7 +39,8 @@ export const toolError = (text: string) => ({ isError: true, content: [{ type: "
  * messages with it. It is written by hand and not with the SDK, so that a mistake the SDK makes
  * on both sides would still show.
  *
- * Returns the messages the view has sent, apart from the ones about starting up and its size.
+ * Returns the messages the view has sent, apart from the ones about starting up and its size,
+ * and get_map_state, which it repeats all the time.
  */
 export async function openInHost(page: Page, options: Options = {}): Promise<Message[]> {
   const {
@@ -46,6 +49,7 @@ export async function openInHost(page: Page, options: Options = {}): Promise<Mes
     points = () => toolResult(contract.get_map_points),
     started = "1,000 rows, 140 errors",
     save = () => Promise.resolve(toolResult(contract.save_selection)),
+    state = () => toolResult({ failure_modes: [] }),
   } = options;
   const sent: Message[] = [];
 
@@ -64,10 +68,14 @@ export async function openInHost(page: Page, options: Options = {}): Promise<Mes
     }
     if (message.method === "ui/notifications/size-changed") return undefined;
     if (message.method === "ui/notifications/initialized") return undefined;
+    if (message.params.name === "get_map_state") return state();
     sent.push(message);
     if (message.method !== "tools/call") return {};
     if (message.params.name === "get_map_points") return points();
     if (message.params.name === "save_selection") return save();
+    if (message.params.name === "confirm_failure_mode") {
+      return toolResult({ ...contract.get_map_state.failure_modes[0], status: "confirmed" });
+    }
     throw new Error(`The view called an unknown tool: ${String(message.params.name)}`);
   });
 

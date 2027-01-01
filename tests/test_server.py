@@ -64,9 +64,11 @@ async def test_the_host_is_told_which_tools_exist_and_who_may_see_them() -> None
         "report_host",
         "get_map_points",
         "save_selection",
+        "get_map_state",
+        "confirm_failure_mode",
     }
     assert (tools["open_error_map"].meta or {})["ui"]["resourceUri"] == VIEW_URI
-    for name in ("get_map_points", "save_selection"):
+    for name in ("get_map_points", "save_selection", "get_map_state", "confirm_failure_mode"):
         assert (tools[name].meta or {})["ui"]["visibility"] == ["app"]
     assert all(tool.output_schema for tool in tools.values())
     assert view.mime_type == "text/html;profile=mcp-app"
@@ -351,9 +353,7 @@ async def test_an_unexpected_failure_does_not_show_its_details(store: Store, run
     assert "parquet" not in str(result.content).lower()
 
 
-async def test_a_host_that_cannot_ask_gets_a_proposal() -> None:
-    saved = await answer("save_failure_mode", name="Short tickets")
-    assert saved == {"name": "Short tickets", "status": "proposed"}
+async def test_the_host_report_says_what_the_host_declares() -> None:
     assert (await answer("report_host"))["declares_elicitation"] is False
 
 

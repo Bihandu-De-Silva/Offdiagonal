@@ -23,7 +23,7 @@ IDS_TO_LIST = 5
 
 Code = (
     Literal["RUN_NOT_READY", "RUN_FAILED", "NOT_FOUND", "EMPTY_SELECTION", "DISK_FULL"]
-    | Literal["INVALID_RULE", "NOTHING_TO_COMPARE"]
+    | Literal["INVALID_RULE", "NOTHING_TO_COMPARE", "NAME_TAKEN", "INVALID_NAME"]
     | LoadErrorCode
 )
 

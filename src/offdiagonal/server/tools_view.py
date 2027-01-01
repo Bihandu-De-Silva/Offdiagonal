@@ -12,7 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from offdiagonal.core.points import POINT_COLUMNS, choose_points
 from offdiagonal.core.selection import rows_in_region
+from offdiagonal.core.store import NotFoundError
 from offdiagonal.server.errors import find_ready_run, open_store, tool_error
+from offdiagonal.server.tools_findings import FailureModeReport, list_modes, report_mode
 
 Coord = Annotated[int, Field(ge=0, le=4095)]
 
@@ -34,6 +36,12 @@ class SavedSelection(BaseModel):
     selection_id: str
     n_rows: int
     n_errors: int
+
+
+class MapState(BaseModel):
+    """What the chat can change while the map is open, so the view asks for it now and then."""
+
+    failure_modes: list[FailureModeReport]
 
 
 class MapPoints(BaseModel):
@@ -100,3 +108,22 @@ def save_selection(run_id: str, region: Region) -> SavedSelection:
     return SavedSelection(
         selection_id=saved.selection_id, n_rows=saved.n_rows, n_errors=saved.n_errors
     )
+
+
+def get_map_state(run_id: str) -> MapState:
+    """Get the failure modes saved for a run, which the map lists beside it."""
+    store = open_store()
+    find_ready_run(store, run_id)
+    return MapState(failure_modes=list_modes(store, run_id))
+
+
+def confirm_failure_mode(mode_id: str) -> FailureModeReport:
+    """Record that the user pressed Confirm on a proposal. Only the user can decide this."""
+    store = open_store()
+    try:
+        mode = store.confirm_failure_mode(mode_id)
+    except NotFoundError:
+        raise tool_error(
+            "NOT_FOUND", "this proposal was replaced or deleted. Look at the list again."
+        ) from None
+    return report_mode(store, mode)

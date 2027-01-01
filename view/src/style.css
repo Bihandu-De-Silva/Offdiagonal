@@ -116,7 +116,7 @@ main {
   }
 }
 
-[data-large="false"] #selection {
+[data-large="false"] :is(#selection, #modes) {
   display: none;
 }
 
@@ -129,8 +129,29 @@ h2 {
   font-size: 1em;
 }
 
-#counts {
+#counts,
+#outcome {
   margin-bottom: 8px;
+}
+
+#modes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#modes li {
+  padding: 6px 0;
+  border-top: 1px solid color-mix(in srgb, currentcolor 15%, transparent);
+  overflow-wrap: anywhere;
+}
+
+#modes p:first-child {
+  font-weight: 600;
+}
+
+#modes p:not(:first-child) {
+  font-size: 13px;
 }
 
 [data-large="true"][data-tool="lasso"] canvas {

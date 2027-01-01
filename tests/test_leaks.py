@@ -131,6 +131,10 @@ def make_inputs(setting: Setting) -> dict[str, list[Any]]:
     def rule(name: str, op: str, value: object) -> dict[str, object]:
         return {"field": name, "op": op, "value": value}
 
+    # A test with one held-out row, whose result must not come out with the mode that names it.
+    test = store.record_test(run_id, "Lonely", "{}", "lonely", (1, 1, 119, 60), 0.5)
+    modes = [store.save_failure_mode(run_id, test.test_id, "Lonely", "", "low", "proposed")]
+
     return {
         "run_id": [run_id, broken, failed, "run_0000000000000000", "../.."],
         "selection_id": [None, *(item.selection_id for item in selections), "latest", "sel_1"],
@@ -148,6 +152,10 @@ def make_inputs(setting: Setting) -> dict[str, list[Any]]:
         "examples": [20, 0, 21],
         "cursor": [0, 100, 10**9],
         "statement": ["An idea", ""],
+        "severity": ["low", "extreme"],
+        "test_id": [None, test.test_id, "test_1"],
+        "notes": ["Notes", ""],
+        "mode_id": [*(mode.mode_id for mode in modes), "mode_1"],
         "name": ["Name", None],
         "path": [
             *(str(setting.folder / name) for name in ("marked.csv", "broken.csv", "absent.csv")),

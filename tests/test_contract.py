@@ -66,3 +66,14 @@ async def test_the_server_accepts_and_answers_what_the_view_expects(
         saved = await ask("save_selection", run_id=run_id, region=CONTRACT[region])
         assert saved.keys() == CONTRACT["save_selection"].keys()
         assert saved["n_rows"] == n_rows
+
+    expected = CONTRACT["get_map_state"]["failure_modes"][0]
+    await ask(
+        "save_failure_mode",
+        run_id=run_id,
+        **{name: expected[name] for name in ("name", "notes", "severity")},
+    )
+    (mode,) = (await ask("get_map_state", run_id=run_id))["failure_modes"]
+    assert mode == {**expected, "mode_id": mode["mode_id"]}
+    confirmed = await ask("confirm_failure_mode", mode_id=mode["mode_id"])
+    assert confirmed == {**mode, "status": "confirmed"}

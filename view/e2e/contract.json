@@ -17,6 +17,19 @@
     "n_rows": 40,
     "n_errors": 20
   },
+  "get_map_state": {
+    "failure_modes": [
+      {
+        "mode_id": "mode_00000000000000bb",
+        "name": "Very short tickets",
+        "notes": "Too little text to go on",
+        "severity": "high",
+        "status": "proposed",
+        "evidence": "not_tested",
+        "test_id": null
+      }
+    ]
+  },
   "polygon": {
     "kind": "polygon",
     "points": [[600, 600], [1600, 600], [1600, 1600], [600, 1600]]

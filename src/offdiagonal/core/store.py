@@ -44,6 +44,8 @@ INTERRUPTED = (
 
 RunStatus = Literal["queued", "running", "ready", "failed", "cancelled", "interrupted"]
 Origin = Literal["view", "agent"]
+Severity = Literal["low", "medium", "high"]
+ModeStatus = Literal["proposed", "confirmed"]
 JsonObject = dict[str, Any]
 
 # Migration number N takes a database from version N-1 to N. Each ends by recording its number.
@@ -130,6 +132,10 @@ class RunEndedError(RuntimeError):
     """The run has already ended, for example because its worker seemed to be gone."""
 
 
+class NameTakenError(RuntimeError):
+    """The run already has a failure mode with this name, and the user has confirmed it."""
+
+
 class NewerDatabaseError(RuntimeError):
     """The database was written by a later version of Offdiagonal."""
 
@@ -181,6 +187,21 @@ class LedgerTest:
     err_out: int
     p_value: float  # not corrected: that depends on the tests that follow
     created_at: str
+
+
+@dataclass(frozen=True)
+class FailureMode:
+    """A named pattern. `confirmed` means that the user agreed to it, not that it holds up."""
+
+    mode_id: str
+    run_id: str
+    test_id: str | None
+    name: str
+    notes: str
+    severity: Severity
+    status: ModeStatus
+    created_at: str
+    updated_at: str
 
 
 @dataclass(frozen=True)
@@ -523,6 +544,67 @@ class Store:
                 "SELECT * FROM tests WHERE run_id = ? ORDER BY rowid", (run_id,)
             ).fetchall()
         return [LedgerTest(**dict(row)) for row in rows]
+
+    def save_failure_mode(
+        self,
+        run_id: str,
+        test_id: str | None,
+        name: str,
+        notes: str,
+        severity: Severity,
+        status: ModeStatus,
+    ) -> FailureMode:
+        """Save a named pattern. It replaces a proposal of the same name, never a confirmed one.
+
+        A replacement gets a new ID. So a Confirm button that still shows the old proposal can't
+        confirm something the user hasn't read.
+        """
+        now = _now()
+        with self._write() as connection:
+            if not connection.execute("SELECT 1 FROM runs WHERE run_id = ?", (run_id,)).fetchone():
+                raise NotFoundError(f"No such run: {run_id}")
+            if test_id is not None:
+                same_run = "SELECT 1 FROM tests WHERE test_id = ? AND run_id = ?"
+                if not connection.execute(same_run, (test_id, run_id)).fetchone():
+                    raise NotFoundError(f"No such test in {run_id}: {test_id}")
+            connection.execute(
+                "DELETE FROM failure_modes WHERE run_id = ? AND name = ? AND status = 'proposed'",
+                (run_id, name),
+            )
+            row = connection.execute(
+                "INSERT INTO failure_modes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (run_id, name) DO NOTHING RETURNING *",
+                (
+                    *(f"mode_{secrets.token_hex(8)}", run_id, test_id, name, notes, severity),
+                    *(status, now, now),
+                ),
+            ).fetchone()
+            if row is None:
+                raise NameTakenError(f"{run_id} already has a confirmed failure mode of this name")
+        return FailureMode(**dict(row))
+
+    def confirm_failure_mode(self, mode_id: str) -> FailureMode:
+        """Mark a proposal as confirmed by the user. Doing it twice changes nothing."""
+        with self._write() as connection:
+            connection.execute(
+                "UPDATE failure_modes SET status = 'confirmed', updated_at = ?"
+                " WHERE mode_id = ? AND status = 'proposed'",
+                (_now(), mode_id),
+            )
+            row = connection.execute(
+                "SELECT * FROM failure_modes WHERE mode_id = ?", (mode_id,)
+            ).fetchone()
+        if row is None:
+            raise NotFoundError(f"No such failure mode: {mode_id}")
+        return FailureMode(**dict(row))
+
+    def list_failure_modes(self, run_id: str) -> list[FailureMode]:
+        """The run's failure modes, oldest first."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM failure_modes WHERE run_id = ? ORDER BY rowid", (run_id,)
+            ).fetchall()
+        return [FailureMode(**dict(row)) for row in rows]
 
     def save_split(self, run_id: str, split: Split) -> None:
         """Save which half each row is in. This works once per run.

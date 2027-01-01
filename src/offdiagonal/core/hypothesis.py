@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 
 from offdiagonal.core import stats
 from offdiagonal.core.features import Rows
+from offdiagonal.core.store import LedgerTest
 
 
 @dataclass(frozen=True)
@@ -70,3 +71,12 @@ def judge(counts: Counts, p_values: Sequence[float], position: int) -> Result:
         p_value=p_values[position],
         p_adjusted=p_adjusted,
     )
+
+
+def judge_ledger(ledger: Sequence[LedgerTest]) -> dict[str, Result]:
+    """Judge every test of a run, as things stand with all of them counted. Keys are test IDs."""
+    p_values = [test.p_value for test in ledger]
+    return {
+        test.test_id: judge(Counts(test.n_in, test.err_in, test.n_out, test.err_out), p_values, n)
+        for n, test in enumerate(ledger)
+    }

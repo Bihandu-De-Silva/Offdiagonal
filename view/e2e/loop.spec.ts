@@ -206,3 +206,22 @@ test("a run that failed shows the reason", async ({ page }) => {
     started: "The disk is full.",
   });
 });
+
+test("a proposal appears by itself, says it is unverified, and can be confirmed", async ({
+  page,
+}) => {
+  let state: object = { failure_modes: [] };
+  const sent = await openInHost(page, { state: () => toolResult(state) });
+  await expect(view(page).getByRole("heading", { name: "Failure modes" })).toBeHidden();
+  state = contract.get_map_state; // the agent saves one in the meantime
+  const item = view(page).getByRole("listitem").filter({ hasText: "Very short tickets" });
+  await expect(item).toContainText("Not verified", { timeout: 10_000 });
+  await item.getByRole("button", { name: "Confirm" }).click();
+  await expect(item).toContainText("Confirmed by you");
+  await expect(item).toContainText("Not verified");
+  await expect(item.getByRole("button")).toHaveCount(0);
+  expect(sent.at(-1)?.params).toMatchObject({
+    name: "confirm_failure_mode",
+    arguments: { mode_id: contract.get_map_state.failure_modes[0]?.mode_id },
+  });
+});

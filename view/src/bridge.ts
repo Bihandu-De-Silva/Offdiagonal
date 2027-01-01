@@ -4,6 +4,7 @@ import {
   applyHostStyleVariables,
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
+import type { Mode } from "./modes";
 import type { Page } from "./points";
 import type { Region, Saved } from "./selection";
 
@@ -80,6 +81,15 @@ export async function fetchPage(runId: string, cursor: number): Promise<Page> {
 
 export async function saveSelection(runId: string, region: Region): Promise<Saved> {
   return (await callTool("save_selection", { run_id: runId, region })) as Saved;
+}
+
+export async function fetchModes(runId: string): Promise<Mode[]> {
+  const state = await callTool("get_map_state", { run_id: runId });
+  return (state as { failure_modes: Mode[] }).failure_modes;
+}
+
+export async function confirmMode(modeId: string): Promise<Mode> {
+  return (await callTool("confirm_failure_mode", { mode_id: modeId })) as Mode;
 }
 
 /** What this chat app says it can do. Not every one can do either. */
