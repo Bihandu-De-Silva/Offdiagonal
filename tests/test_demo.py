@@ -2,9 +2,12 @@ import csv
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import offdiagonal
+from offdiagonal.core.features import field_kinds
+from offdiagonal.core.rules import matching_rows, parse_rule
 from offdiagonal.demo import (
     CATEGORIES,
     DATA_FILE,
@@ -36,15 +39,6 @@ def error_rate(rows: list[Row]) -> float:
 def group_rows(demo: Demo, name: str) -> list[Row]:
     ids = {row_id for group in demo.truth.groups if group.name == name for row_id in group.row_ids}
     return [row for row in demo.rows if row.id in ids]
-
-
-def matches(row: Row, rule: dict[str, str | int]) -> bool:
-    """Just enough of the rule language for the answer key. Issue 22 builds the real one."""
-    if rule["field"] == "word_count":
-        assert rule["op"] == "lte"
-        return len(row.text.split()) <= int(rule["value"])
-    assert (rule["field"], rule["op"]) == ("text", "contains")
-    return str(rule["value"]) in row.text.lower()
 
 
 def test_the_same_seed_gives_the_same_files(tmp_path: Path) -> None:
@@ -100,9 +94,15 @@ def test_the_decoy_is_like_ordinary_rows(planted: list[Demo]) -> None:
 
 def test_each_rule_picks_out_exactly_its_group(planted: list[Demo]) -> None:
     for demo in planted:
+        columns = {
+            "text": [row.text for row in demo.rows],
+            "y_true": [row.y_true for row in demo.rows],
+            "y_pred": [row.y_pred for row in demo.rows],
+        }
         for group in demo.truth.groups:
-            matched = tuple(row.id for row in demo.rows if matches(row, group.rule))
-            assert matched == group.row_ids, group.name
+            matched = matching_rows(parse_rule(group.rule, field_kinds(columns)), columns)
+            ids = tuple(demo.rows[row].id for row in np.flatnonzero(matched).tolist())
+            assert ids == group.row_ids, group.name
 
 
 def test_planting_nothing_changes_only_the_mistakes(
