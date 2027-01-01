@@ -60,3 +60,16 @@ def test_only_the_worker_can_reach_umap() -> None:
     ]
     users = [name for name, text in sources.items() if "offdiagonal.core.project" in text]
     assert users == ["worker.py"]
+
+
+def test_only_clustering_can_reach_numba() -> None:
+    """It is as slow to load as umap, so the server must not touch it."""
+    sources = {
+        path.relative_to(PACKAGE).as_posix(): path.read_text("utf-8")
+        for path in PACKAGE.rglob("*.py")
+    }
+    assert [name for name, text in sources.items() if "numba" in imported_modules(text)] == [
+        "core/spanning.py"
+    ]
+    users = [name for name, text in sources.items() if "offdiagonal.core.spanning" in text]
+    assert users == ["core/cluster.py"]

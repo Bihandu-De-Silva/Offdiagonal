@@ -655,6 +655,7 @@ version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "mcp", extra = ["skills"] },
+    { name = "numba" },
     { name = "numpy" },
     { name = "platformdirs" },
     { name = "pyarrow" },
@@ -675,6 +676,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "mcp", extras = ["skills"], specifier = "==2.4.1" },
+    { name = "numba", specifier = ">=0.68.1" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "platformdirs", specifier = ">=4.16.0" },
     { name = "pyarrow", specifier = ">=27.0.0" },

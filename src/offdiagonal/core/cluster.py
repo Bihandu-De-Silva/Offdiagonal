@@ -4,6 +4,7 @@
 # pyright: reportUnknownMemberType=false, reportUnknownVariableType=false
 # pyright: reportUnknownArgumentType=false
 
+import logging
 from collections.abc import Sequence
 from typing import Any
 
@@ -12,6 +13,10 @@ from numpy.typing import NDArray
 from sklearn.cluster import HDBSCAN
 from sklearn.feature_extraction.text import CountVectorizer
 
+logger = logging.getLogger(__name__)
+
+MIN_SAMPLES = 5
+MANY_ROWS = 10_000  # from here on, scikit-learn alone is slow
 UNCLUSTERED = -1
 WORDS_IN_NAME = 3
 MAX_WORD_LENGTH = 30
@@ -28,7 +33,18 @@ def cluster_rows(vectors: NDArray[np.float32]) -> NDArray[np.int32]:
     smallest = min(max(len(vectors) // 100, 10), 100)
     if len(vectors) < 2 * smallest:
         return np.full(len(vectors), UNCLUSTERED, dtype=np.int32)
-    model = HDBSCAN(min_cluster_size=smallest, min_samples=5, copy=True)
+    if len(vectors) >= MANY_ROWS:
+        try:
+            # Here and not at the top, because it is slow to load.
+            from offdiagonal.core.spanning import shortest_links
+        except ImportError:  # numba compiles code, which some computers don't allow
+            logger.warning("numba could not be loaded, so clustering takes longer", exc_info=True)
+        else:
+            # The lengths already take the neighbours into account, hence min_samples=1.
+            links = shortest_links(vectors, MIN_SAMPLES)
+            model = HDBSCAN(min_cluster_size=smallest, min_samples=1, metric="precomputed")
+            return np.asarray(model.fit_predict(links), dtype=np.int32)
+    model = HDBSCAN(min_cluster_size=smallest, min_samples=MIN_SAMPLES, copy=True)
     return np.asarray(model.fit_predict(vectors), dtype=np.int32)
 
 

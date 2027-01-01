@@ -86,7 +86,7 @@ On Windows, write each `\` as `\\`, such as `"D:\\predictions"`. For more than o
 
 **2. Ask for it.** For example: "Load predictions.csv and show me its error map." If your columns have other names than `text`, `y_true` and `y_pred`, the agent is told which columns there are and suggests which is which. An `id` and a `confidence` from 0 to 1 are used if they exist, and other columns are kept.
 
-**3. Wait for the map.** Opening the map early shows the progress. On a test machine with 4 cores, 3,000 rows took under a minute and 50,000 rows under three. The first time takes longer. You can keep chatting, and one file is prepared at a time.
+**3. Wait for the map.** Opening the map early shows the progress. On a test machine with 4 cores, 10,000 rows took 18 seconds and 50,000 rows about a minute. The first file takes about a minute and a half longer. You can keep chatting, and one file is prepared at a time.
 
 Loading the same file again brings back the same run.
 

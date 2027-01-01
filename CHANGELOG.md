@@ -9,6 +9,11 @@ Evidence, speed, safety and accessibility.
 ### Added
 
 - `bench/recovery.py` measures how often real patterns are found. The README says where the method fails.
+- `bench/speed.py` measures how long everything takes.
+
+### Changed
+
+- Large files are ready sooner: 50,000 rows took 56 seconds instead of 93 on a test machine with 4 cores.
 
 ## 0.3.0 (not released yet)
 

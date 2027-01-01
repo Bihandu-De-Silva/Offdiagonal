@@ -1,0 +1,149 @@
+{
+  "machine": {
+    "system": "Linux x86_64",
+    "processor": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cores": 4,
+    "python": "3.13.18",
+    "versions": {
+      "numpy": "2.5.5",
+      "pyarrow": "27.0.0",
+      "scikit-learn": "1.10.0",
+      "umap-learn": "0.6.1",
+      "mcp": "2.4.1"
+    }
+  },
+  "first_file": {
+    "rows": 10001,
+    "processing_s": 104.2
+  },
+  "server_start_ms": {
+    "median": 760,
+    "slowest": 1170
+  },
+  "repeats": 10,
+  "runs": [
+    {
+      "rows": 1000,
+      "file_mb": 0.17,
+      "load_predictions_ms": 17,
+      "processing_s": 3.8,
+      "first_test_hypothesis_ms": 589,
+      "tools_ms": {
+        "save_selection": {
+          "median": 8,
+          "slowest": 11
+        },
+        "get_map_points": {
+          "median": 14,
+          "slowest": 19
+        },
+        "get_map_state": {
+          "median": 4,
+          "slowest": 11
+        },
+        "open_error_map": {
+          "median": 5,
+          "slowest": 7
+        },
+        "get_run": {
+          "median": 7,
+          "slowest": 14
+        },
+        "describe_selection": {
+          "median": 23,
+          "slowest": 35
+        },
+        "select_rows, by a rule": {
+          "median": 9,
+          "slowest": 11
+        },
+        "test_hypothesis": {
+          "median": 8,
+          "slowest": 11
+        }
+      }
+    },
+    {
+      "rows": 10000,
+      "file_mb": 1.7,
+      "load_predictions_ms": 24,
+      "processing_s": 17.9,
+      "first_test_hypothesis_ms": 646,
+      "tools_ms": {
+        "save_selection": {
+          "median": 12,
+          "slowest": 16
+        },
+        "get_map_points": {
+          "median": 74,
+          "slowest": 81
+        },
+        "get_map_state": {
+          "median": 5,
+          "slowest": 13
+        },
+        "open_error_map": {
+          "median": 8,
+          "slowest": 12
+        },
+        "get_run": {
+          "median": 9,
+          "slowest": 18
+        },
+        "describe_selection": {
+          "median": 157,
+          "slowest": 173
+        },
+        "select_rows, by a rule": {
+          "median": 26,
+          "slowest": 39
+        },
+        "test_hypothesis": {
+          "median": 25,
+          "slowest": 89
+        }
+      }
+    },
+    {
+      "rows": 50000,
+      "file_mb": 8.54,
+      "load_predictions_ms": 33,
+      "processing_s": 56.4,
+      "first_test_hypothesis_ms": 630,
+      "tools_ms": {
+        "save_selection": {
+          "median": 32,
+          "slowest": 38
+        },
+        "get_map_points": {
+          "median": 83,
+          "slowest": 87
+        },
+        "get_map_state": {
+          "median": 4,
+          "slowest": 11
+        },
+        "open_error_map": {
+          "median": 19,
+          "slowest": 20
+        },
+        "get_run": {
+          "median": 21,
+          "slowest": 35
+        },
+        "describe_selection": {
+          "median": 728,
+          "slowest": 868
+        },
+        "select_rows, by a rule": {
+          "median": 91,
+          "slowest": 129
+        },
+        "test_hypothesis": {
+          "median": 91,
+          "slowest": 241
+        }
+      }
+    }
+  ]
+}
