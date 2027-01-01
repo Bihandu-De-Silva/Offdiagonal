@@ -10,10 +10,18 @@ Evidence, speed, safety and accessibility.
 
 - `bench/recovery.py` measures how often real patterns are found. The README says where the method fails.
 - `bench/speed.py` measures how long everything takes.
+- A security policy, tests for each known threat, and weekly checks of the dependencies.
 
 ### Changed
 
 - Large files are ready sooner: 50,000 rows took 56 seconds instead of 93 on a test machine with 4 cores.
+
+### Fixed
+
+- A file with one giant row could use up the memory of the server.
+- Some invisible characters in a dataset still reached the agent.
+- A rare word could appear in the name of a cluster.
+- Columns with long names couldn't be used in rules under the name that was shown.
 
 ## 0.3.0 (not released yet)
 

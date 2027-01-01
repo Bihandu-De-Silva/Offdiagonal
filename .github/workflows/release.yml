@@ -24,12 +24,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false # so that nothing left by another run can end up in a release
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false # so that nothing left by another run can end up in a release
       - name: Check that the tag is the version
         run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
-      - run: npm ci
+      - run: npm ci --ignore-scripts # a package can't run code just by being installed
         working-directory: view
       - run: npm run build
         working-directory: view

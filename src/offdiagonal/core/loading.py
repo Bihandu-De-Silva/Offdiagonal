@@ -30,7 +30,7 @@ from offdiagonal.core.reading import (
     unsupported,
 )
 from offdiagonal.core.split import normalise
-from offdiagonal.core.text import clean
+from offdiagonal.core.text import clean, is_invisible
 
 KINDS: dict[str, FileKind] = {".csv": "csv", ".jsonl": "jsonl", ".parquet": "parquet"}
 REQUIRED = ("text", "y_true", "y_pred")
@@ -471,5 +471,11 @@ def _lacks_spaces(text: str) -> bool:
 
 
 def quote(text: str) -> str:
-    """Python's own way of writing a text shows spaces at the ends and invisible characters."""
-    return repr(text if len(text) <= MAX_NAME else text[: MAX_NAME - 1] + "…")
+    """Python's own way of writing a text shows spaces at the ends and most invisible characters.
+
+    The rest are written out here.
+    """
+    shown = repr(text if len(text) <= MAX_NAME else text[: MAX_NAME - 1] + "…")
+    return "".join(
+        char.encode("unicode_escape").decode() if is_invisible(char) else char for char in shown
+    )

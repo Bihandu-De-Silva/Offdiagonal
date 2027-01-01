@@ -15,6 +15,7 @@ from offdiagonal.core.contrast import Contrast, Difference, Tally, describe_grou
 from offdiagonal.core.features import DERIVED
 from offdiagonal.core.folders import find_allowed_file
 from offdiagonal.core.hypothesis import Counts, Result, count_held_out, judge_ledger
+from offdiagonal.core.loading import MAX_NAME as MAX_COLUMN_NAME
 from offdiagonal.core.loading import check_columns, kind_of, read_bytes
 from offdiagonal.core.reading import Limits, LoadError
 from offdiagonal.core.rules import RuleInput, canonical_json, matching_rows, rule_sha256
@@ -287,7 +288,8 @@ def load_predictions(
         name=run.name,
         status=run.status,
         columns=run.config.get("columns", {}),
-        other_columns=[clean(column, MAX_NAME) for column in other[:MAX_COLUMNS_LISTED]],
+        # Cut like the fields of the run, or a rule with the longer name would be refused.
+        other_columns=[clean(column, MAX_COLUMN_NAME) for column in other[:MAX_COLUMNS_LISTED]],
     )
 
 
@@ -508,7 +510,7 @@ def _difference(item: Difference) -> DifferenceReport:
     return DifferenceReport(
         field=item.field,
         measure=item.measure,
-        values=list(item.values),
+        values=[clean(value, MAX_NAME) for value in item.values],
         inside=round(item.inside, 4),
         outside=round(item.outside, 4),
         size=round(item.size, 2),

@@ -1,0 +1,23 @@
+# Proposes updates of the locked versions, once a month. A new version has to be a week old, because
+# most malicious releases are found and removed within days. Fixes for known vulnerabilities don't
+# wait: those pull requests come at once, if they are turned on in the repository's settings.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      python: { patterns: ["*"] }
+  - package-ecosystem: npm
+    directory: /view
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      view: { patterns: ["*"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }

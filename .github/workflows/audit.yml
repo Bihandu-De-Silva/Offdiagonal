@@ -1,0 +1,61 @@
+# Looks for known vulnerabilities in the locked dependencies. It has a workflow of its own, because
+# a new vulnerability can turn up on any day. It would otherwise stop pull requests that have
+# nothing to do with it.
+name: Audit
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - uv.lock
+      - pyproject.toml
+      - view/package.json
+      - view/package-lock.json
+      - .github/workflows/audit.yml
+  push:
+    branches: [main]
+    paths:
+      - uv.lock
+      - pyproject.toml
+      - view/package.json
+      - view/package-lock.json
+      - .github/workflows/audit.yml
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Actions are pinned to a commit, because a tag can be moved to different code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # Every locked package, including the tools for development. Without the sed command,
+      # pip-audit would skip the ones that only Windows needs.
+      - run: >-
+          uv export --locked --no-emit-project --format requirements-txt
+          | sed -E 's/ ; .*(\\)$/ \1/' > requirements.txt
+      - run: uvx pip-audit==2.10.1 --requirement requirements.txt --disable-pip --require-hashes
+
+  view:
+    name: View packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: view
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm audit

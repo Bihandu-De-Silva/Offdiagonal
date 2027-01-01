@@ -73,7 +73,7 @@ In a chat app that can't show the map, such as a terminal, ask the agent to pick
 
 ## Your own files
 
-A file needs one row per text, with the text, the correct label and the predicted label. CSV, JSONL and Parquet work, up to 50,000 rows and 200 MB.
+A file needs one row per text, with the text, the correct label and the predicted label. CSV, JSONL and Parquet work, up to 50,000 rows and 200 MB. No row may be longer than 10 million characters.
 
 **1. Allow a folder.** The server opens no file outside the folders you list, whatever the agent asks for. Add `OFFDIAGONAL_ROOTS` to the config from step 3, with the full path of the folder:
 
@@ -239,7 +239,7 @@ Runs are saved on your computer: on Windows in `.offdiagonal` in your user folde
 
 A report is saved in the folder of its run. It contains up to three example rows for each supported idea, unless `OFFDIAGONAL_SHARE_TEXT` is `false`. Read it before you share it.
 
-Two risks remain. The working copy of the data on your disk is not encrypted. And text in a dataset can contain instructions aimed at the agent (prompt injection). The design reduces that risk but can't remove it.
+Two risks remain. The working copy of the data on your disk is not encrypted. And text in a dataset can contain instructions aimed at the agent (prompt injection). The design reduces that risk but can't remove it. [SECURITY.md](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/SECURITY.md) says what is left, what you can do about it, and how to report a problem.
 
 ## Scope
 

@@ -20,6 +20,9 @@ MANY_ROWS = 10_000  # from here on, scikit-learn alone is slow
 UNCLUSTERED = -1
 WORDS_IN_NAME = 3
 MAX_WORD_LENGTH = 30
+# A word in fewer rows could point to one person (spec section 12.2). Names are shown to the agent
+# even if the user turned off sharing row text.
+MIN_ROWS_WITH_WORD = 5
 WORD = r"\b[^\W\d]\w+\b"  # two or more characters, starting with a letter
 
 
@@ -63,6 +66,7 @@ def name_clusters(
     except ValueError:  # there are no words at all, only symbols
         return names
     words = vectorizer.get_feature_names_out()
+    common = np.asarray(has_word.sum(axis=0)).ravel() >= MIN_ROWS_WITH_WORD
 
     for number in names:
         inside = clusters[explore] == number
@@ -71,7 +75,7 @@ def name_clusters(
         # How much more common each word is inside the cluster than outside it.
         share_inside = np.asarray(has_word[inside].mean(axis=0)).ravel()
         share_outside = np.asarray(has_word[~inside].mean(axis=0)).ravel()
-        lead = share_inside - share_outside
+        lead = np.where(common, share_inside - share_outside, 0)
         best = np.argsort(-lead, kind="stable")[:WORDS_IN_NAME]
         chosen = [str(words[word])[:MAX_WORD_LENGTH] for word in best if lead[word] > 0]
         if chosen:

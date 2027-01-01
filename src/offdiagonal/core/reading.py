@@ -23,6 +23,7 @@ import pyarrow.parquet as pq
 
 MAX_TEXT = 20_000  # characters kept of any value
 MAX_COLUMNS = 200
+MAX_ROW = 10_000_000  # characters in one row of a CSV or JSONL file
 LINES_FOR_NAMES = 100
 UNPACKED_FACTOR = 5  # a compressed file may unpack to this many times the size limit
 DELIMITERS = ",;\t|"
@@ -127,7 +128,7 @@ def read_names(data: bytes, kind: FileKind, limits: Limits) -> tuple[RawTable, b
         with _open_text(data) as file:
             delimiter = _find_delimiter(file)
             try:
-                rows = csv.reader(file, delimiter=delimiter, strict=True)
+                rows = csv.reader(_LimitedLines(file), delimiter=delimiter, strict=True)
                 names = next((row for row in rows if row), [])
             except csv.Error as error:
                 raise _damaged_csv(1, error) from error
@@ -159,6 +160,33 @@ def _open_text(data: bytes) -> Generator[io.TextIOWrapper]:
             f"The file is not in UTF-8. {_guess_encoding(data)} Save it again as UTF-8. In Excel, "
             'choose "CSV UTF-8" under Save As.'
         ) from error
+
+
+class _LimitedLines(Iterator[str]):
+    """The lines of a file, for reading it row by row without ever holding a giant row.
+
+    A row takes far more memory as separate values than as text: 200 MB of `[],[],[]` on one line
+    would take 5 GB. Call row_done() after each row, because one row can span many lines.
+    """
+
+    def __init__(self, file: io.TextIOWrapper) -> None:
+        self._file = file
+        self._used = 0
+
+    def __next__(self) -> str:
+        line = self._file.readline(MAX_ROW + 1)
+        if not line:
+            raise StopIteration
+        self._used += len(line)
+        if self._used > MAX_ROW:
+            raise unsupported(
+                f"One row of the file has more than {MAX_ROW:,} characters. Leave out things like "
+                "embeddings. In a CSV file, a quote that is never closed can also be the cause."
+            )
+        return line
+
+    def row_done(self) -> None:
+        self._used = 0
 
 
 def _guess_encoding(data: bytes) -> str:
@@ -197,13 +225,20 @@ def _were(n: int) -> str:
 def _read_csv(data: bytes, limits: Limits) -> RawTable:
     table = RawTable()
     broken: list[int] = []
-    csv.field_size_limit(2**31 - 1)  # the default refuses long texts, and we cut them ourselves
     with _open_text(data) as file:
         delimiter = _find_delimiter(file)
+        lines = _LimitedLines(file)
         # strict: a quote that is never closed would otherwise swallow the rest of the file.
-        reader = csv.reader(file, delimiter=delimiter, strict=True)
+        reader = csv.reader(lines, delimiter=delimiter, strict=True)
+
+        def next_rows() -> Iterator[list[str]]:
+            for row in reader:
+                lines.row_done()
+                if row:
+                    yield row
+
         try:
-            rows = (row for row in reader if row)
+            rows = next_rows()
             table.names = next(rows, [])
             _check_columns(len(table.names))
             table.columns = [[] for _ in table.names]
@@ -238,7 +273,8 @@ def _damaged_csv(line: int, error: csv.Error) -> LoadError:
 def _find_delimiter(file: io.TextIOWrapper) -> str:
     """The one that splits the header into the most columns. Excel's choice depends on the
     country it is set to."""
-    header = next((line for line in file if line.strip()), "")
+    csv.field_size_limit(2**31 - 1)  # the default refuses long texts, and we cut them ourselves
+    header = next(_filled(_LimitedLines(file)), "")
     file.seek(0)
     return max(DELIMITERS, key=lambda one: len(next(csv.reader([header], delimiter=one), [])))
 
@@ -249,7 +285,7 @@ def _read_jsonl(data: bytes, limits: Limits) -> RawTable:
     columns: dict[str, list[Value]] = {}
     with _open_text(data) as file:
         number = 0
-        for line in _lines(file):
+        for line in _filled(_LimitedLines(file)):
             number += 1
             limits.check_rows(number)
             try:
@@ -277,8 +313,12 @@ def _read_jsonl(data: bytes, limits: Limits) -> RawTable:
     return table
 
 
-def _lines(file: io.TextIOWrapper) -> Iterator[str]:
-    return (line for line in file if line.strip())
+def _filled(lines: _LimitedLines) -> Iterator[str]:
+    """The lines that aren't blank, each of them a row of its own."""
+    for line in lines:
+        lines.row_done()
+        if line.strip():
+            yield line
 
 
 def _read_parquet(data: bytes, limits: Limits, *, names_only: bool = False) -> RawTable:
