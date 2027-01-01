@@ -6,7 +6,7 @@ Offdiagonal is a tool for finding out *why* a text classifier gets things wrong.
 
 The name comes from the confusion matrix. Correct predictions sit on the diagonal, and everything interesting is off it.
 
-![The error map, with a lasso around a group in which 54.4% of the predictions are wrong, against 12.4% elsewhere](docs/images/map.png)
+![The error map, with a lasso around a group in which 54.4% of the predictions are wrong, against 12.4% elsewhere](https://raw.githubusercontent.com/Bihandu-De-Silva/offdiagonal/main/docs/images/map.png)
 
 *The large map with the demo data, shown in a test page.*
 
@@ -86,6 +86,8 @@ On Windows, write each `\` as `\\`, such as `"D:\\predictions"`. For more than o
 
 Loading the same file again brings back the same run.
 
+The [walkthrough](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/docs/walkthrough.md) does all of this with a real public dataset. Three ideas about a banking classifier are tested there, and one of them doesn't hold up.
+
 | Setting | Meaning | Default |
 |---|---|---|
 | `OFFDIAGONAL_ROOTS` | Folders the server may open files in | none, so only the demo loads |
@@ -101,7 +103,7 @@ Loading the same file again brings back the same run.
 - *It says there are no runs:* run `uv run offdiagonal demo` again, and compare the folder it prints with what you expect. The chat app and your terminal may be using different data folders. Set `OFFDIAGONAL_HOME` to the same folder in both. In the config, that is `"env": { "OFFDIAGONAL_HOME": "/full/path/to/a/folder" }` next to `"args"`.
 - *The map says it has not been built:* repeat the `npm` commands, then restart Claude Desktop.
 
-[docs/host-support.md](docs/host-support.md) lists what was tried in which chat app.
+[docs/host-support.md](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/docs/host-support.md) lists what was tried in which chat app.
 
 ## How it works
 
@@ -122,7 +124,7 @@ If you spot a cluster because it looks bad and then test it on the same rows, th
 
 We measured this on 10,000 made-up datasets where every error was pure chance, so there was no pattern to find:
 
-![Bar chart: 60.1% false alarms on the same rows, 3.5% on held-out rows](bench/results/null_simulation.svg)
+![Bar chart: 60.1% false alarms on the same rows, 3.5% on held-out rows](https://raw.githubusercontent.com/Bihandu-De-Silva/offdiagonal/main/bench/results/null_simulation.svg)
 
 | Tested on | False alarms |
 |---|---|
@@ -186,7 +188,13 @@ Read this before you load sensitive text.
 
 **"Local" describes where the analysis runs. It does not mean your data stays on your computer.** Any row the agent reads goes to the AI model's provider as part of the chat, and previews on the map may pass through the chat app's systems.
 
-What limits this today:
+| Goes to the model's provider | Stays on your computer |
+|---|---|
+| Example rows from the explore half: shortened text and both labels | The text and labels of every held-out row |
+| Column names, labels, and the distinctive words of a group | The original file |
+| Counts, error rates and test results, also of the held-out half | Logs, which hold no text |
+
+What limits this:
 
 - The agent gets at most 20 example rows per question, 8 unless it asks for more, each cut to 300 characters.
 - Setting `OFFDIAGONAL_SHARE_TEXT` to `false` holds back the example rows. The agent still sees numbers, labels and the names of the clusters, which are made of words from your texts.
@@ -264,8 +272,9 @@ The same checks run on every pull request, with Python on both Linux and Windows
 | `src/offdiagonal/worker.py` | The slow steps, in a process of their own: reading, splitting, embedding, the map and the groups |
 | `bench/` | The simulation above, and its results |
 | `view/e2e/` | Browser tests, and the messages the view and the server agree on |
+| `examples/` | Makes the file for the walkthrough |
 | `tests/` | Python tests |
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/LICENSE)

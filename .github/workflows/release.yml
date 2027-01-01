@@ -1,0 +1,65 @@
+# Publishes to PyPI when a version tag such as v0.2.0 is pushed. Nothing else starts it.
+#
+# There is no password or token. PyPI trusts this file, in this repository, running in the
+# environment "pypi" (trusted publishing). That has to be set up once on pypi.org.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Actions are pinned to a commit, because a tag can be moved to different code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # so that nothing left by another run can end up in a release
+      - name: Check that the tag is the version
+        run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
+      - run: npm ci
+        working-directory: view
+      - run: npm run build
+        working-directory: view
+      - run: uv sync --locked
+      - run: uv run pytest
+      - run: uv build
+      - name: Check that the package works on its own, with the view inside
+        run: |
+          python3 -m zipfile -l dist/*.whl | grep offdiagonal/static/map.html
+          uvx --from dist/*.whl offdiagonal demo
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write # proves to PyPI which workflow this is. Only this job may do that
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: uv publish --trusted-publishing always

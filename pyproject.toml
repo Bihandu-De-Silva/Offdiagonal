@@ -1,6 +1,6 @@
 [project]
 name = "offdiagonal"
-version = "0.1.0"
+version = "0.2.0"
 description = "Circle your model's mistakes. Your agent sees what you circled."
 readme = "README.md"
 license = "MIT"
@@ -28,9 +28,15 @@ Repository = "https://github.com/Bihandu-De-Silva/Offdiagonal"
 requires = ["hatchling>=1.33,<2"]
 build-backend = "hatchling.build"
 
+# The wheel is built from the source package, so both need the view, which is not in git.
+[tool.hatch.build]
+artifacts = ["src/offdiagonal/static/map.html"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "README.md", "CHANGELOG.md", "LICENSE"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/offdiagonal"]
-artifacts = ["src/offdiagonal/static/map.html"] # built from view/ and not in git
 
 [dependency-groups]
 dev = ["hypothesis", "pyright", "pytest", "ruff"]
@@ -49,7 +55,7 @@ select = ["E", "F", "W", "I", "UP", "B", "S", "T20"]
 "bench/**" = ["T20"] # these are run by hand and print their results
 
 [tool.pyright]
-include = ["src", "tests", "bench"]
+include = ["src", "tests", "bench", "examples"]
 typeCheckingMode = "strict"
 reportMissingTypeStubs = false # scikit-learn and pyarrow have none
 venvPath = "."

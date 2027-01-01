@@ -2,21 +2,35 @@
 
 Versions follow [semantic versioning](https://semver.org/). Before 1.0, a minor version may change how things work.
 
-## Unreleased
+## 0.2.0 (not released yet)
+
+The first version whose answers you can check: load your own predictions, and test an explanation on rows that neither you nor the agent has seen.
+
+### Added
 
 - `test_hypothesis` tests an idea on held-out rows, either as a rule or as the shape you drew. It gives the error rates, a 95% interval, a verdict, and how many ideas were tested so far.
 - Every different rule is counted once, and all results are corrected for the number of ideas tested (Fisher's exact test, Newcombe intervals and Holm's correction).
 - A small rule language for stating an idea that can be tested. Rules are data and are never run as code.
 - A rule can't use a column that gives away the errors, such as `is_correct`, or a copy of one label together with the other label.
 - `describe_selection` says what sets a group apart: distinctive words, and differences in length, layout, labels and your own columns.
+- A walkthrough with a real public dataset, in `docs/walkthrough.md`.
 - A simulation in `bench/` that shows why ideas are tested on held-out rows.
 - `load_predictions` loads your own CSV, JSONL or Parquet file from the chat. The path `demo` gives the made-up tickets.
 - Only files in the folders you list in `OFFDIAGONAL_ROOTS` can be opened. Without that setting, only the demo loads.
+
+### Changed
+
 - The slow work runs in a process of its own, one run at a time, so the chat stays responsive. It carries on if the chat app is closed, where the system allows that.
 - A run that is cut off is marked as interrupted, and one that takes over 15 minutes is stopped (`OFFDIAGONAL_WORKER_TIMEOUT`).
 - The map shows the progress of a run that isn't ready, and then appears by itself.
 - Loading the same file with the same settings again gives the same run.
 - Logs no longer contain full paths, and each run has its own `worker.log`.
+- The demo run is built again, because a run belongs to the version that made it.
+
+### Not there yet
+
+- Patterns that hold up can't be saved or exported.
+- Without the map, you can't select a group.
 
 ## 0.1.0 (not released yet)
 
