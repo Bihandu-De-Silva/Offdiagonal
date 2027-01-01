@@ -266,6 +266,33 @@ async def test_the_user_can_keep_row_text_from_the_agent(
     assert "OFFDIAGONAL_SHARE_TEXT" in described["reminder"]
 
 
+async def test_a_description_says_what_sets_the_selection_apart(
+    store: Store, save_run: SaveRun
+) -> None:
+    rows = [(n * 10, 0, "a", "a" if n % 3 else "b", n % 2 == 1, 0, "c") for n in range(200)]
+    run_id = save_run(rows)
+    texts = [
+        ("Refund please" if n < 100 else "Where is it") + (" hidden" if n % 2 else "")
+        for n in range(200)
+    ]
+    channels = ["chat" if n < 100 else "email" for n in range(200)]
+    store.save_rows(run_id, {**store.load_rows(run_id), "text": texts, "meta.channel": channels})
+    await answer("save_selection", run_id=run_id, region=square(0, 995))
+    described = await answer("describe_selection", run_id=run_id)
+    found = {item["field"]: item for item in described["differences"]}
+    assert found["meta.channel"] == {
+        "field": "meta.channel",
+        "measure": "share",
+        "values": ["chat"],
+        "inside": 1.0,
+        "outside": 0.0,
+        "size": 1.0,
+    }
+    assert found["text"]["values"] == ["please", "refund"]
+    assert found["word_count"]["measure"] == "median"
+    assert "hidden" not in str(described)
+
+
 async def test_a_description_needs_no_more_than_20_examples(run_id: str) -> None:
     await answer("save_selection", run_id=run_id, region=square(0, 4095))
     assert (await call("describe_selection", run_id=run_id, examples=21)).is_error

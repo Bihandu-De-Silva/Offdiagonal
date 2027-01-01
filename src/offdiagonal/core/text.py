@@ -1,5 +1,9 @@
-"""Makes short pieces of dataset text safe to show. They come from a file nobody has checked."""
+"""Makes short pieces of dataset text safe to show, and evens texts out for comparing.
 
+The texts come from a file nobody has checked.
+"""
+
+import re
 import unicodedata
 
 # 240 invisible characters, enough to spell out any hidden message.
@@ -19,3 +23,14 @@ def clean(text: str, limit: int) -> str:
         if not unicodedata.category(char).startswith("C") and char not in VARIATION_SELECTORS
     )
     return visible if len(visible) <= limit else visible[: limit - 1] + "…"
+
+
+def fold(text: str) -> str:
+    """The form in which texts are compared, with capitals and spacing evened out.
+
+    Rules match against this form and distinctive words are taken from it, so a word that is shown
+    can be used in a rule as it is.
+    """
+    # casefold is lower() for comparing: it also treats the two small forms of the Greek sigma as
+    # one. NFC joins a letter and a separate accent, which look the same on the screen.
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", text.casefold()))
