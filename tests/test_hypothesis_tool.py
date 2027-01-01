@@ -188,6 +188,15 @@ async def test_a_selected_shape_is_tested_on_the_held_out_rows(store: Store, sma
     assert len(store.list_tests(small)) == 2
 
 
+async def test_a_selection_made_with_a_rule_is_the_same_idea_as_the_rule(small: str) -> None:
+    await call("select_rows", run_id=small, rule={"all": [words(1), words(1)]})
+    tested = await check(small, selection_id="latest")
+    assert (tested["rule"], tested["n_matching"]) == (words(1), 60)
+    again = await check(small, words(1))
+    assert (again["already_tested"], again["n_tests"]) == (True, 1)
+    assert again["test_id"] == tested["test_id"]
+
+
 async def test_mistakes_in_the_input_are_explained(store: Store, tickets: str) -> None:
     assert "INVALID_RULE: give either" in await refusal(tickets)
     assert "INVALID_RULE: give either" in await refusal(

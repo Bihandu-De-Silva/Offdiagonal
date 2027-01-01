@@ -7,7 +7,9 @@ from typing import Any
 
 import pytest
 from mcp import Client, StdioServerParameters
+from mcp.client.extension import advertise
 from mcp.client.stdio import stdio_client
+from mcp.server.apps import EXTENSION_ID
 from mcp_types import CallToolResult, TextContent
 
 from offdiagonal.core.store import NotFoundError, Store
@@ -58,6 +60,7 @@ async def test_the_host_is_told_which_tools_exist_and_who_may_see_them() -> None
         "load_predictions",
         "get_run",
         "open_error_map",
+        "select_rows",
         "describe_selection",
         "test_hypothesis",
         "save_failure_mode",
@@ -220,6 +223,42 @@ async def test_latest_means_the_newest_selection(run_id: str) -> None:
     assert "whole explore half" in latest["summary"]
     by_id = await answer("describe_selection", run_id=run_id, selection_id=first["selection_id"])
     assert by_id["selection_id"] == first["selection_id"]
+
+
+async def test_rows_can_be_selected_without_the_map(store: Store, run_id: str) -> None:
+    cluster = await answer("select_rows", run_id=run_id, cluster_id=0)
+    assert (cluster["n_rows"], cluster["n_errors"]) == (2, 1)
+    assert store.get_selection(run_id).origin == "agent"
+    rule = {"field": "y_true", "op": "eq", "value": " Returns"}
+    chosen = await answer("select_rows", run_id=run_id, rule=rule)
+    assert (chosen["n_rows"], chosen["n_errors"]) == (2, 1)
+    described = await answer("describe_selection", run_id=run_id)
+    assert described["selection_id"] == chosen["selection_id"]
+    assert described["inside"]["n_rows"] == 2
+    # One that only a held-out row matches reads like one that nothing matches.
+    refusals = [
+        str((await call("select_rows", run_id=run_id, rule={**rule, "value": value})).content)
+        for value in ("hiddenlabel", "absent")
+    ]
+    assert "EMPTY_SELECTION" in refusals[0]
+    assert refusals[0] == refusals[1]
+    for arguments in ({}, {"cluster_id": 0, "rule": rule}, {"rule": {"field": "x"}}):
+        result = await call("select_rows", run_id=run_id, **arguments)
+        assert "INVALID_RULE" in str(result.content)
+
+
+async def test_only_a_client_with_views_is_told_that_the_user_sees_the_map(
+    store: Store, run_id: str
+) -> None:
+    waiting = store.create_run("Slow", "b.csv", "def", {}).run_id
+    mode = {"run_id": run_id, "name": "Short", "severity": "low"}
+    calls = [("open_error_map", {"run_id": run}) for run in (run_id, waiting)]
+    calls.append(("save_failure_mode", mode))
+    for extensions, visible in (([], False), ([advertise(EXTENSION_ID)], True)):
+        async with Client(mcp, extensions=extensions) as client:
+            for tool, arguments in calls:
+                text = str((await client.call_tool(tool, arguments)).content)
+                assert ("The user sees" in text or "Confirm button" in text) == visible
 
 
 async def select_everything(store: Store, run_id: str, texts: list[str]) -> CallToolResult:

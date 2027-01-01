@@ -5,10 +5,9 @@ says what the held-out rows say. Neither may be mistaken for the other.
 """
 
 from collections.abc import Mapping
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
-from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.resolve import Elicit, Resolve
 from pydantic import BaseModel, Field, create_model
 
@@ -16,6 +15,7 @@ from offdiagonal.core.hypothesis import Result, judge_ledger
 from offdiagonal.core.store import FailureMode, ModeStatus, NameTakenError, Severity, Store
 from offdiagonal.core.text import clean
 from offdiagonal.server.errors import find_ready_run, open_store, tool_error
+from offdiagonal.server.host import AnyContext, can_ask, shows_views
 
 MAX_NAME = 100
 MAX_NOTES = 500
@@ -29,8 +29,6 @@ EVIDENCE: dict[Evidence, str] = {
     "too_few_rows": "Unverified: too few held-out rows match to tell.",
     "not_tested": "Unverified: it has not been tested on held-out rows.",
 }
-
-AnyContext = Context[Any]
 
 
 class FailureModeReport(BaseModel):
@@ -84,14 +82,6 @@ def _report_mode(mode: FailureMode, verdicts: Mapping[str, Result]) -> FailureMo
     )
 
 
-def can_ask(ctx: AnyContext) -> bool:
-    """Whether the chat app can show the user a form. Claude Desktop can't, as of December 2026."""
-    capabilities = ctx.client_capabilities
-    asking = capabilities.elicitation if capabilities else None
-    # An empty declaration means forms. One that names only `url` can open links, not forms.
-    return asking is not None and (asking.form is not None or asking.url is None)
-
-
 def ask_confirmation(
     run_id: str, name: str, test_id: str | None, ctx: AnyContext
 ) -> Elicit[Confirm] | Confirm:
@@ -112,6 +102,7 @@ def save_failure_mode(
     name: Annotated[str, Field(description="A short name, such as: Very short tickets")],
     severity: Annotated[Severity, Field(description="How much these mistakes matter")],
     answer: Annotated[ElicitationResult[Confirm], Resolve(ask_confirmation)],
+    ctx: AnyContext,
     test_id: Annotated[
         str | None,
         Field(
@@ -149,9 +140,11 @@ def save_failure_mode(
     mode = report_mode(store, saved)
     summary = f"Saved as '{mode.name}'. {EVIDENCE[mode.evidence]}"
     if status == "proposed":
+        summary += " It is a proposal until the user confirms it. "
         summary += (
-            " It is a proposal until the user confirms it. If they see the large map, it is "
-            "listed there with a Confirm button."
+            "The large map lists it with a Confirm button."
+            if shows_views(ctx)
+            else "This chat app has no way to do that, so it stays marked as a proposal."
         )
     return SavedMode(summary=summary, status=status, failure_mode=mode)
 

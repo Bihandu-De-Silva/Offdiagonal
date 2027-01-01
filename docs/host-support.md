@@ -40,4 +40,5 @@ Run `uv run offdiagonal demo` once first, so there is a run to open. The table a
 5. Ask: "What did I just select?" The agent should report the same numbers.
 6. Click a point without drawing, then press **Ask about these**. The agent should start answering about that cluster.
 7. Ask: "Save a failure mode called Short tickets". A host with elicitation shows a form. Without it, the status is "proposed", and the large map lists it within a few seconds. Press **Confirm** there.
-8. Ask: "Report the host" for the protocol version.
+8. Ask: "Select the largest cluster without the map and describe it". The agent should call `select_rows`.
+9. Ask: "Report the host" for the protocol version.

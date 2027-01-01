@@ -1,4 +1,5 @@
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -6,6 +7,7 @@ import time
 from collections.abc import Callable, Generator
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -88,6 +90,47 @@ def test_the_same_data_gives_the_same_map(demos: tuple[Store, Store]) -> None:
         first[0].load_arrays(first[1], "coords")["xy"],
         second[0].load_arrays(second[1], "coords")["xy"],
     )
+
+
+@pytest.mark.anyio
+async def test_the_whole_analysis_works_in_a_text_only_client(
+    demos: tuple[Store, Store], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As an agent in a terminal would do it, following only what the tools say."""
+    monkeypatch.setenv("OFFDIAGONAL_HOME", str(demos[0].folder))
+    texts: list[str] = []
+    async with Client(mcp) as client:
+
+        async def ask(tool: str, **arguments: object) -> dict[str, Any]:
+            result = await client.call_tool(tool, arguments)
+            texts.append(str(result.content))
+            assert not result.is_error, result.content
+            return result.structured_content or {}
+
+        run_id = (await ask("load_predictions", path="demo"))["run_id"]
+        assert (await ask("get_run", run_id=run_id))["accuracy"] > 0.8
+        opened = await ask("open_error_map", run_id=run_id)
+        cluster_id = int(re.findall(r"cluster (\d+) \(", opened["summary"])[0])
+        assert "select_rows" in opened["summary"]
+        cluster = await ask("select_rows", run_id=run_id, cluster_id=cluster_id)
+        assert cluster["n_errors"] > 0
+        assert (await ask("describe_selection", run_id=run_id))["differences"]
+
+        rule = {"field": "word_count", "op": "lte", "value": 5}
+        await ask("select_rows", run_id=run_id, rule=rule)
+        described = await ask("describe_selection", run_id=run_id)
+        assert described["inside"]["error_rate"] > 0.3
+        tested = await ask(
+            "test_hypothesis", run_id=run_id, statement="Short", selection_id="latest"
+        )
+        assert (tested["verdict"], tested["rule"]) == ("supported", rule)
+        saved = await ask(
+            "save_failure_mode",
+            **{"run_id": run_id, "name": "Very short", "severity": "high"},
+            test_id=tested["test_id"],
+        )
+        assert saved["failure_mode"]["evidence"] == "supported"
+    assert not re.search(r"\b(press|click|button|the user sees)\b", " ".join(texts), re.IGNORECASE)
 
 
 def test_a_finished_demo_is_not_built_again(demos: tuple[Store, Store]) -> None:

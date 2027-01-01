@@ -94,7 +94,9 @@ def find_selection(store: Store, run_id: str, selection_id: str) -> Selection:
         latest = store.get_selection(run_id)
     except NotFoundError:
         raise tool_error(
-            "NOT_FOUND", "nothing is selected yet. Ask the user to select a region on the map."
+            "NOT_FOUND",
+            "nothing is selected yet. Select a group with select_rows. If the user sees the map, "
+            "they can also draw around one there.",
         ) from None
     raise tool_error(
         "NOT_FOUND",

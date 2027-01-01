@@ -8,27 +8,17 @@ from dataclasses import astuple
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from mcp.server.apps import EXTENSION_ID
-from mcp.server.mcpserver import Context
 from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel, ConfigDict, Field
 
 from offdiagonal.core.contrast import MIN_ROWS as MIN_ROWS_SHOWN
 from offdiagonal.core.contrast import Contrast, Difference, Tally, describe_group
-from offdiagonal.core.features import DERIVED, field_kinds, find_links
+from offdiagonal.core.features import DERIVED
 from offdiagonal.core.folders import find_allowed_file
 from offdiagonal.core.hypothesis import Counts, Result, count_held_out, judge_ledger
 from offdiagonal.core.loading import check_columns, kind_of, read_bytes
 from offdiagonal.core.reading import Limits, LoadError
-from offdiagonal.core.rules import (
-    InvalidRuleError,
-    RuleInput,
-    canonical_json,
-    matching_rows,
-    parse_rule,
-    rule_sha256,
-)
-from offdiagonal.core.selection import rows_in_region
+from offdiagonal.core.rules import RuleInput, canonical_json, matching_rows, rule_sha256
 from offdiagonal.core.stats import MIN_ROWS, Verdict
 from offdiagonal.core.store import LedgerTest, Run, Store, is_disk_full
 from offdiagonal.core.summary import SUMMARY_COLUMNS, Summary, summarise
@@ -44,6 +34,8 @@ from offdiagonal.server.errors import (
     open_store,
     tool_error,
 )
+from offdiagonal.server.groups import find_group, read_rule, save_region
+from offdiagonal.server.host import AnyContext, can_ask, shows_views
 from offdiagonal.server.tools_findings import FailureModeReport, list_modes
 
 RECENT_RUNS = 10
@@ -53,6 +45,7 @@ MAX_COLUMNS_LISTED = 30
 MAX_CONFUSIONS = 10
 MAX_CLUSTERS = 20
 CLUSTERS_IN_TEXT = 5
+CONFUSIONS_IN_TEXT = 3
 MAX_PAIRS_IN_SELECTION = 5
 MAX_EXAMPLES = 20
 MAX_DESCRIPTION = 12_000  # characters
@@ -62,6 +55,10 @@ REMINDER = (
     "still a guess. Use test_hypothesis before treating one as real."
 )
 
+RULE_FIELDS = (
+    f"Fields: text, y_true or y_pred (not both), {', '.join(DERIVED)}, confidence if the file has "
+    "it, and meta.<column> for the file's other columns"
+)
 MAX_STATEMENT = 300
 TEST_REMINDER = (
     "Go by the verdict: the interval is not corrected for the number of tests. Each further idea "
@@ -69,9 +66,6 @@ TEST_REMINDER = (
     "again to see where it stands, which adds nothing to the count. A supported idea is a "
     "pattern, not a cause, and one that is not supported has not been proven wrong."
 )
-
-AnyContext = Context[Any]
-
 
 TEXT_WITHHELD = (
     "The user has turned off sharing row text (OFFDIAGONAL_SHARE_TEXT), so there are no example "
@@ -143,6 +137,7 @@ class MapStamp(BaseModel):
 
     run_id: str
     created_at: int
+    summary: str = Field(description="For the agent. The view doesn't show it")
 
 
 class GroupReport(BaseModel):
@@ -182,6 +177,13 @@ class UntrustedRow(BaseModel):
     is_error: bool
 
 
+class SelectedRows(BaseModel):
+    summary: str
+    selection_id: str
+    n_rows: int = Field(description="Rows of the explore half")
+    n_errors: int
+
+
 class SelectionReport(BaseModel):
     summary: str
     selection_id: str
@@ -212,7 +214,7 @@ class HypothesisReport(BaseModel):
     )
     test_id: str
     statement: str = Field(description="As it was given when this was first tested")
-    rule: dict[str, Any] | None = Field(description="Null if a selection was tested")
+    rule: dict[str, Any] | None = Field(description="Null if a part of the map was tested")
     selection_id: str | None
     n_matching: int
     n_others: int
@@ -362,40 +364,98 @@ def _state(run: Run) -> RunState:
     )
 
 
-def open_error_map(run_id: str) -> Annotated[CallToolResult, MapStamp]:
+def open_error_map(run_id: str, ctx: AnyContext) -> Annotated[CallToolResult, MapStamp]:
     """Show the interactive error map of a run. get_run lists the run IDs.
 
     It also works while the run is being prepared. Then the user sees the progress first, and the
-    map appears by itself. Read what they select on it with describe_selection.
+    map appears by itself. Read what they select on it with describe_selection. In a chat app that
+    can't show it, the summary says how to go on without it.
     """
     store = open_store()
-    stamp = MapStamp(run_id=run_id, created_at=time.time_ns() // 1_000_000)
     run = find_run(store, run_id)
     if run.status in ("queued", "running"):
-        text = (
-            f"{describe_progress(run)} The user sees the progress, and then the map. Call get_run "
-            "before you say anything about the errors."
-        )
-        return CallToolResult(
-            content=[TextContent(type="text", text=text)], structured_content=stamp.model_dump()
-        )
-    find_ready_run(store, run_id)
-    summary = load_summary(store, run_id)
+        text = describe_progress(run)
+        if shows_views(ctx):
+            text += " The user sees the progress, and then the map."
+        text += " Call get_run before you say anything about the errors."
+    else:
+        find_ready_run(store, run_id)
+        text = _describe_map(load_summary(store, run_id), shows_views(ctx))
+    # The text is in both places because some chat apps give the agent only one of them.
+    stamp = MapStamp(run_id=run_id, created_at=time.time_ns() // 1_000_000, summary=text)
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)], structured_content=stamp.model_dump()
+    )
+
+
+def _describe_map(summary: Summary, visible: bool) -> str:
+    """What the map shows, in words."""
+    rate = summary.n_errors / max(summary.n_rows, 1)
     lines = [
-        f"The map shows the explore half: {summary.n_rows:,} rows, {summary.n_errors:,} of them "
-        f"errors, in {len(summary.clusters)} clusters."
+        f"The explore half has {summary.n_rows:,} rows, {summary.n_errors:,} of them errors "
+        f"({rate:.1%}), in {len(summary.clusters)} clusters of similar texts."
     ]
+    if pairs := summary.confusions[:CONFUSIONS_IN_TEXT]:
+        lines.append("The most common mistakes, true label first:")
+        lines += [f"- {pair.y_true} → {pair.y_pred}: {pair.n_rows} rows" for pair in pairs]
     worst = [cluster for cluster in summary.clusters[:CLUSTERS_IN_TEXT] if cluster.n_errors]
     if worst:
         lines.append("The clusters with the most errors:")
         lines += [
-            f"- cluster {cluster.cluster_id} ({cluster.name}): "
-            f"{cluster.n_errors} of {cluster.n_rows} rows wrong"
+            f"- cluster {cluster.cluster_id} ({cluster.name}): {cluster.n_errors} of "
+            f"{cluster.n_rows} rows wrong ({cluster.n_errors / cluster.n_rows:.1%})"
             for cluster in worst
         ]
-    return CallToolResult(
-        content=[TextContent(type="text", text="\n".join(lines))],
-        structured_content=stamp.model_dump(),
+    if summary.n_unclustered:
+        lines.append(f"{summary.n_unclustered:,} rows are in no cluster.")
+    if visible:
+        lines.append(
+            "The user sees the map and can draw around a group. describe_selection then tells you "
+            "about it. If they say that no map appeared, use select_rows."
+        )
+    else:
+        lines.append(
+            "This chat app doesn't show the map, so go on without it: pick a cluster, or rows that "
+            "match a rule, with select_rows. get_run lists more clusters."
+        )
+    return "\n".join(lines)
+
+
+def select_rows(
+    run_id: str,
+    cluster_id: Annotated[
+        int | None, Field(ge=0, description="A cluster from get_run or open_error_map")
+    ] = None,
+    rule: Annotated[
+        RuleInput,
+        Field(description=f"Instead of a cluster: rows that match a rule. {RULE_FIELDS}"),
+    ] = None,
+) -> SelectedRows:
+    """Select a group without the map: a cluster, or all rows that match a rule.
+
+    It becomes the newest selection, so describe_selection and test_hypothesis work with it as they
+    do with a group that the user drew. Selecting is free: only test_hypothesis counts as an
+    attempt.
+    """
+    store = open_store()
+    find_ready_run(store, run_id)
+    if (cluster_id is None) == (rule is None):
+        raise tool_error("INVALID_RULE", "give either a cluster_id or a rule, and not both.")
+    rows = store.load_rows(run_id)
+    if rule is None:
+        region = {"kind": "cluster", "cluster_id": cluster_id}
+        hint = "get_run lists the clusters."
+    else:
+        parsed = read_rule(store, run_id, rule, rows)
+        region = {"kind": "rule", "rule": json.loads(canonical_json(parsed))}
+        hint = "Use a wider rule."
+    saved = save_region(store, run_id, region, rows, "agent", hint)
+    return SelectedRows(
+        summary=f"Selected {saved.n_rows:,} rows of the explore half, {saved.n_errors:,} of them "
+        "errors. See what sets them apart with describe_selection.",
+        selection_id=saved.selection_id,
+        n_rows=saved.n_rows,
+        n_errors=saved.n_errors,
     )
 
 
@@ -404,7 +464,7 @@ def describe_selection(
     selection_id: str = "latest",
     examples: Annotated[int, Field(ge=0, le=MAX_EXAMPLES)] = 8,
 ) -> SelectionReport:
-    """Describe the rows the user selected: what sets them apart, error rates and examples.
+    """Describe the rows that were selected: what sets them apart, error rates and examples.
 
     Leave out selection_id for the newest selection. That works in every chat app, also in one
     that doesn't tell you what the user selected.
@@ -413,9 +473,8 @@ def describe_selection(
     find_ready_run(store, run_id)
     selection = find_selection(store, run_id, selection_id)
     rows = store.load_rows(run_id)
-    xy = store.load_arrays(run_id, "coords")["xy"]
     split = store.load_split(run_id)
-    group = rows_in_region(selection.region, xy, rows["cluster"])
+    group = find_group(store, run_id, selection.region, rows)
     share_text = _may_share_text()
     contrast = describe_group(rows, group, split.confirm, split.seed, examples if share_text else 0)
 
@@ -490,16 +549,15 @@ def test_hypothesis(
     rule: Annotated[
         RuleInput,
         Field(
-            description=f"Which rows the idea is about. Fields: text, y_true or y_pred (not both), "
-            f"{', '.join(DERIVED)}, confidence if the file has it, and meta.<column> for the "
-            "file's other columns. Leave out if you give a selection_id"
+            description=f"Which rows the idea is about. {RULE_FIELDS}. Leave out if you give a "
+            "selection_id"
         ),
     ] = None,
     selection_id: Annotated[
         str | None,
         Field(
-            description="Instead of a rule: test the selected part of the map itself, before "
-            "there is an explanation. Use the ID that describe_selection gave"
+            description="Instead of a rule: test the selected group itself, before there is an "
+            "explanation. Use the ID that describe_selection gave"
         ),
     ] = None,
 ) -> HypothesisReport:
@@ -515,24 +573,20 @@ def test_hypothesis(
     confirm = store.load_split(run_id).confirm
     if (rule is None) == (selection_id is None):
         raise tool_error("INVALID_RULE", "give either a rule or a selection_id, and not both.")
-    if selection_id is None:
-        explore = {
-            name: [value for value, held_out in zip(values, confirm, strict=True) if not held_out]
-            for name, values in rows.items()
-        }
-        try:
-            parsed = parse_rule(rule, field_kinds(rows), find_links(explore))
-        except InvalidRuleError as error:
-            raise tool_error("INVALID_RULE", str(error)) from None
+    region: dict[str, Any] = {"kind": "rule", "rule": rule}
+    if selection_id is not None:
+        selection = find_selection(store, run_id, selection_id)
+        selection_id = selection.selection_id  # it may have been "latest"
+        region = selection.region
+    if region["kind"] == "rule":
+        # A selection made with a rule is the same idea as that rule, so both count as one test.
+        parsed = read_rule(store, run_id, region["rule"], rows)
         matched = matching_rows(parsed, rows)
         rule_json, sha256 = canonical_json(parsed), rule_sha256(parsed)
     else:
-        selection = find_selection(store, run_id, selection_id)
-        selection_id = selection.selection_id  # it may have been "latest"
-        xy = store.load_arrays(run_id, "coords")["xy"]
-        matched = rows_in_region(selection.region, xy, rows["cluster"])
+        matched = find_group(store, run_id, region, rows)
         # The shape is what gets tested, so drawing the same one twice is not a new idea.
-        rule_json = json.dumps(selection.region, sort_keys=True, separators=(",", ":"))
+        rule_json = json.dumps(region, sort_keys=True, separators=(",", ":"))
         sha256 = hashlib.sha256(rule_json.encode()).hexdigest()
 
     counts = count_held_out(matched, confirm, rows)
@@ -558,13 +612,14 @@ def _report_test(
     summary = _say_verdict(counts, result, show)
     if already_tested:
         summary = f"This was tested before, so it doesn't count again. {summary}"
+    tested = json.loads(test.rule_json)
     summary += f" {len(ledger)} idea{'s' if len(ledger) > 1 else ''} tested on this run so far."
     return HypothesisReport(
         summary=summary,
         verdict=result.verdict,
         test_id=test.test_id,
         statement=test.statement,
-        rule=None if selection_id else json.loads(test.rule_json),
+        rule=None if "kind" in tested else tested,  # only a region has a kind
         selection_id=selection_id,
         n_matching=counts.n_in,
         n_others=counts.n_out,
@@ -618,12 +673,11 @@ def _say_verdict(counts: Counts, result: Result, show: bool) -> str:
 
 def report_host(ctx: AnyContext) -> HostReport:
     """Report which protocol version and features this chat host declares to the server."""
-    capabilities = ctx.client_capabilities
     params = ctx.session.client_params
     info = params.client_info if params else None
     return HostReport(
         client=f"{info.name} {info.version}" if info else "not stated",
         protocol_version=ctx.protocol_version,
-        declares_apps=bool(capabilities and EXTENSION_ID in (capabilities.extensions or {})),
-        declares_elicitation=bool(capabilities and capabilities.elicitation is not None),
+        declares_apps=shows_views(ctx),
+        declares_elicitation=can_ask(ctx),
     )

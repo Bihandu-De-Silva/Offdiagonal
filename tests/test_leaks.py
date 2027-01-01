@@ -149,6 +149,7 @@ def make_inputs(setting: Setting) -> dict[str, list[Any]]:
             rule("nothing", "eq", 1),
             {"any": []},
         ],
+        "cluster_id": [None, *sorted({99, *rows["cluster"]} - {-1})],
         "examples": [20, 0, 21],
         "cursor": [0, 100, 10**9],
         "statement": ["An idea", ""],

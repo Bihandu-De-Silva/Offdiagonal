@@ -6,14 +6,13 @@ as any other tool's.
 
 from typing import Annotated, Literal
 
-import numpy as np
 from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel, ConfigDict, Field
 
 from offdiagonal.core.points import POINT_COLUMNS, choose_points
-from offdiagonal.core.selection import rows_in_region
 from offdiagonal.core.store import NotFoundError
 from offdiagonal.server.errors import find_ready_run, open_store, tool_error
+from offdiagonal.server.groups import save_region
 from offdiagonal.server.tools_findings import FailureModeReport, list_modes, report_mode
 
 Coord = Annotated[int, Field(ge=0, le=4095)]
@@ -90,21 +89,7 @@ def save_selection(run_id: str, region: Region) -> SavedSelection:
     store = open_store()
     find_ready_run(store, run_id)
     rows = store.load_rows(run_id, ("y_true", "y_pred", "cluster"))
-    xy = store.load_arrays(run_id, "coords")["xy"]
-    stored = region.model_dump()
-    selected = rows_in_region(stored, xy, rows["cluster"]) & ~store.load_split(run_id).confirm
-    if not selected.any():
-        # The same words for a cluster that doesn't exist and one with only confirm rows.
-        raise tool_error("EMPTY_SELECTION", "no rows there. Draw a larger shape.")
-
-    is_error = np.array(rows["y_true"]) != np.array(rows["y_pred"])
-    saved = store.create_selection(
-        run_id,
-        stored,
-        origin="view",
-        n_rows=int(selected.sum()),
-        n_errors=int((selected & is_error).sum()),
-    )
+    saved = save_region(store, run_id, region.model_dump(), rows, "view", "Draw a larger shape.")
     return SavedSelection(
         selection_id=saved.selection_id, n_rows=saved.n_rows, n_errors=saved.n_errors
     )
