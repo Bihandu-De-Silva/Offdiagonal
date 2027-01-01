@@ -41,6 +41,8 @@ export type Options = {
   save?: () => Promise<Record<string, unknown>>;
   /** What get_map_state answers. The view asks again every few seconds. */
   state?: () => object;
+  /** What get_run answers. The view asks once, for the names of the clusters. */
+  run?: () => object;
 };
 
 /** Everything the server sends back has text for the agent and data for the view. */
@@ -57,7 +59,7 @@ export const toolError = (text: string) => ({ isError: true, content: [{ type: "
  * on both sides would still show.
  *
  * Returns the messages the view has sent, apart from the ones about starting up and its size,
- * and get_map_state, which it repeats all the time.
+ * get_map_state, which it repeats all the time, and get_run, which only fills the list of clusters.
  */
 export async function openInHost(page: Page, options: Options = {}): Promise<Message[]> {
   const {
@@ -70,6 +72,7 @@ export async function openInHost(page: Page, options: Options = {}): Promise<Mes
     started = "1,000 rows, 140 errors",
     save = () => Promise.resolve(toolResult(contract.save_selection)),
     state = () => toolResult({ failure_modes: [], selection: null }),
+    run = () => toolResult(contract.get_run),
   } = options;
   const sent: Message[] = [];
 
@@ -91,7 +94,9 @@ export async function openInHost(page: Page, options: Options = {}): Promise<Mes
     if (message.method === "ui/notifications/size-changed") return undefined;
     if (message.method === "ui/notifications/initialized") return undefined;
     if (message.params.name === "get_map_state") return state();
+    if (message.params.name === "get_run") return run();
     sent.push({ ...message, map });
+    if (message.method === "ui/request-display-mode") return { mode: message.params.mode };
     if (message.method !== "tools/call") return {};
     if (message.params.name === "get_map_points") return points();
     if (message.params.name === "save_selection") return save();
@@ -105,7 +110,7 @@ export async function openInHost(page: Page, options: Options = {}): Promise<Mes
   await page.route(ADDRESS, (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<style>body { margin: 0 } iframe { display: block; border: 0; width: 100vw; height: ${100 / stamps.length}vh }</style>`,
+      body: `<meta name="viewport" content="width=device-width"><style>body { margin: 0 } iframe { display: block; border: 0; width: 100vw; height: ${100 / stamps.length}vh }</style>`,
     }),
   );
   await page.goto(ADDRESS);

@@ -5,6 +5,8 @@ import { toScreen, type Position, type View } from "./transform";
 const ERROR_RADIUS = 3;
 const CORRECT_RADIUS = 2;
 const FADED = 0.12;
+/** Fainter than the errors, but still at least 3:1 against the background (WCAG AA). */
+export const CORRECT_ALPHA = 0.75;
 
 export type Colours = {
   surface: string;
@@ -23,9 +25,9 @@ export type Look = {
 };
 
 /** What the user is drawing or has selected, on top of the map. */
-export type Marks =
-  | { kind: "path" | "shape"; corners: Position[] }
-  | { kind: "cluster"; cluster: number };
+export type Marks = Shape | { kind: "cluster"; cluster: number };
+
+type Shape = { kind: "path" | "shape"; corners: Position[] };
 
 /** Draws in CSS pixels. The caller scales the context for high-resolution screens. */
 export function drawMap(
@@ -34,11 +36,13 @@ export function drawMap(
   points: Points,
   look: Look,
   colours: Colours,
+  selectedCluster?: number,
 ): void {
   context.fillStyle = colours.surface;
   context.fillRect(0, 0, view.width, view.height);
 
   const growth = pointGrowth(view);
+  if (selectedCluster !== undefined) outlineCluster(context, view, points, selectedCluster, colours);
 
   /** Calls `mark` for the points on screen that are errors, or for those that are not. */
   function each(error: number, radius: number, mark: (x: number, y: number, n: number) => void) {
@@ -60,7 +64,7 @@ export function drawMap(
     context.moveTo(x + ring, y);
     context.arc(x, y, ring, 0, 2 * Math.PI);
   });
-  context.globalAlpha = look.highlighted === undefined ? 0.55 : 0.3;
+  context.globalAlpha = look.highlighted === undefined ? CORRECT_ALPHA : 0.3;
   context.strokeStyle = colours.neutral;
   context.lineWidth = 1;
   context.stroke();
@@ -86,6 +90,31 @@ export function drawMap(
   context.globalAlpha = 1;
 }
 
+/**
+ * One line around all points of a cluster that lie close together. It goes under the points: a
+ * circle around each would cover them where they are crowded.
+ */
+function outlineCluster(
+  context: CanvasRenderingContext2D,
+  view: View,
+  points: Points,
+  selected: number,
+  colours: Colours,
+): void {
+  const radius = (ERROR_RADIUS + 2) * pointGrowth(view);
+  for (const [size, colour] of [[radius + 2, colours.ink], [radius, colours.surface]] as const) {
+    context.fillStyle = colour;
+    context.beginPath();
+    points.cluster.forEach((cluster, n) => {
+      if (cluster !== selected) return;
+      const { x, y } = toScreen(view, { x: points.x[n] ?? 0, y: points.y[n] ?? 0 });
+      context.moveTo(x + size, y);
+      context.arc(x, y, size, 0, 2 * Math.PI);
+    });
+    context.fill();
+  }
+}
+
 /** Points grow a little as you zoom in, but slower than the map, so crowded ones separate. */
 function pointGrowth(view: View): number {
   return Math.min(view.zoom ** 0.25, 2);
@@ -94,25 +123,12 @@ function pointGrowth(view: View): number {
 export function drawMarks(
   context: CanvasRenderingContext2D,
   view: View,
-  points: Points,
-  marks: Marks,
+  marks: Shape,
   colours: Colours,
 ): void {
   context.strokeStyle = colours.ink;
   context.lineWidth = 1.5;
   context.beginPath();
-  if (marks.kind === "cluster") {
-    // A cluster has no outline of its own, so circle each of its points.
-    const radius = (ERROR_RADIUS + 2) * pointGrowth(view);
-    points.cluster.forEach((cluster, n) => {
-      if (cluster !== marks.cluster) return;
-      const { x, y } = toScreen(view, { x: points.x[n] ?? 0, y: points.y[n] ?? 0 });
-      context.moveTo(x + radius, y);
-      context.arc(x, y, radius, 0, 2 * Math.PI);
-    });
-    context.stroke();
-    return;
-  }
   for (const corner of marks.corners) {
     const { x, y } = toScreen(view, corner);
     context.lineTo(x, y);
@@ -153,6 +169,7 @@ export function paint(
   if (canvas.height !== height) canvas.height = height;
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   const colours = readColours(canvas);
-  drawMap(context, view, points, look, colours);
-  if (marks) drawMarks(context, view, points, marks, colours);
+  const cluster = marks?.kind === "cluster" ? marks.cluster : undefined;
+  drawMap(context, view, points, look, colours, cluster);
+  if (marks && marks.kind !== "cluster") drawMarks(context, view, marks, colours);
 }

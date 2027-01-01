@@ -79,6 +79,12 @@ async def test_the_server_accepts_and_answers_what_the_view_expects(
         assert sorted(points[name]) == sorted(expected[name])
     assert points["labels"] == names
 
+    explore = (await ask("get_run", run_id=run_id))["explore"]
+    wanted = CONTRACT["get_run"]["explore"]
+    assert explore["n_clusters"] == wanted["n_clusters"]
+    for cluster, like in zip(explore["clusters"], wanted["clusters"], strict=True):
+        assert cluster.keys() == like.keys()
+
     for region, n_rows in (("polygon", 3), ("cluster", 2)):
         saved = await ask("save_selection", run_id=run_id, region=CONTRACT[region])
         assert saved.keys() == CONTRACT["save_selection"].keys()

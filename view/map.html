@@ -9,7 +9,7 @@
     <main data-state="loading" data-large="false">
       <p id="superseded" role="status"></p>
       <div id="top">
-        <p id="numbers" role="status">Loading the map…</p>
+        <p id="numbers" role="status" tabindex="-1">Loading the map…</p>
         <button id="retry" type="button" hidden>Try again</button>
         <button id="fullscreen" type="button">Open map</button>
         <div id="toolbar">
@@ -31,33 +31,47 @@
         </div>
       </div>
       <div id="stage">
-        <div id="map">
-          <canvas
-            role="img"
-            aria-label="Map of the rows. Similar texts sit close together."
-          ></canvas>
+        <div id="picture">
+          <div id="map" role="group" aria-label="Map" aria-describedby="keys">
+            <canvas
+              role="img"
+              aria-label="Map of the rows. Similar texts sit close together."
+            ></canvas>
+            <p id="keys">Arrow keys move the map, + and − zoom, 0 shows all of it.</p>
+          </div>
+          <div id="key" hidden>
+            <ul
+              id="legend"
+              role="list"
+              aria-label="Errors by label. Press one to highlight it."
+            ></ul>
+            <p>
+              <span><i class="disc"></i> error</span>
+              <span><i class="ring"></i> <span id="correct-label"></span></span>
+            </p>
+          </div>
+          <p id="notes">Distances on this map are approximate. Showing the explore half only.</p>
         </div>
         <aside>
-          <section id="selection" aria-labelledby="selection-title">
-            <h2 id="selection-title">Selection</h2>
-            <div id="counts" role="status"></div>
-            <button id="ask" type="button" hidden>Ask about these</button>
-          </section>
-          <div id="outcome" role="status"></div>
+          <div id="now">
+            <section id="selection" aria-labelledby="selection-title">
+              <h2 id="selection-title">Selection</h2>
+              <div id="counts" role="status"></div>
+              <button id="ask" type="button" hidden>Ask about these</button>
+            </section>
+            <div id="outcome" role="status"></div>
+          </div>
           <section id="modes" aria-labelledby="modes-title" hidden>
             <h2 id="modes-title">Failure modes</h2>
-            <ul></ul>
+            <ul role="list"></ul>
+          </section>
+          <section id="clusters" aria-labelledby="clusters-title" hidden>
+            <h2 id="clusters-title">Clusters</h2>
+            <p></p>
+            <ul role="list"></ul>
           </section>
         </aside>
       </div>
-      <div id="key" hidden>
-        <ul id="legend" aria-label="Errors by label. Press one to highlight it."></ul>
-        <p>
-          <span><i class="disc"></i> error</span>
-          <span><i class="ring"></i> <span id="correct-label"></span></span>
-        </p>
-      </div>
-      <p id="notes">Distances on this map are approximate. Showing the explore half only.</p>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

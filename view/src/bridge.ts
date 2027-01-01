@@ -4,6 +4,7 @@ import {
   applyHostStyleVariables,
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
+import type { ClusterList } from "./clusters";
 import type { Mode } from "./modes";
 import type { Page } from "./points";
 import type { Stamp } from "./newest";
@@ -96,6 +97,12 @@ export type MapState = {
 
 export async function fetchState(runId: string): Promise<MapState> {
   return (await callTool("get_map_state", { run_id: runId })) as MapState;
+}
+
+/** The names and numbers of the clusters. The agent's tool has them, and a view may call it too. */
+export async function fetchClusters(runId: string): Promise<ClusterList> {
+  const { explore } = (await callTool("get_run", { run_id: runId })) as { explore: ClusterList };
+  return { clusters: explore.clusters, n_clusters: explore.n_clusters };
 }
 
 export async function confirmMode(modeId: string): Promise<Mode> {

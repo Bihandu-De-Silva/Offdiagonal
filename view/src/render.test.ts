@@ -20,7 +20,7 @@ const POINTS: Points = {
 };
 
 /** jsdom has no canvas, so this records the circles instead of drawing them. */
-function record({ view = wholeMap(600, 400), highlighted = undefined as number | undefined } = {}) {
+function record({ view = wholeMap(600, 400), highlighted = undefined as number | undefined, selected = undefined as number | undefined } = {}) {
   type Circle = { radius: number; fill: string | undefined; alpha: number };
   const circles: Circle[] = [];
   let path: Circle[] = [];
@@ -39,7 +39,7 @@ function record({ view = wholeMap(600, 400), highlighted = undefined as number |
     stroke: () => path.forEach((circle) => (circle.alpha = context.globalAlpha)),
   };
   const look = { colourBy: "y_true" as const, grouping: groupLabels(POINTS, "y_true"), highlighted };
-  drawMap(context as unknown as CanvasRenderingContext2D, view, POINTS, look, COLOURS);
+  drawMap(context as unknown as CanvasRenderingContext2D, view, POINTS, look, COLOURS, selected);
   return circles;
 }
 
@@ -67,4 +67,15 @@ test("highlighting a group fades the others and draws it last", () => {
 test("points outside the screen are skipped", () => {
   const zoomedIn: View = { ...zoomAt(wholeMap(600, 400), { x: 0, y: 0 }, 30), x: 2000, y: 2000 };
   expect(record({ view: zoomedIn })).toHaveLength(1);
+});
+
+test("the outline of a selected cluster goes under the points", () => {
+  const circles = record({ selected: 0 });
+  // A disc in the text colour with a smaller one in the background colour on it leaves a line.
+  expect(circles.slice(0, 6).map(({ fill }) => fill)).toEqual([
+    ...["black", "black", "black"],
+    ...["white", "white", "white"],
+  ]);
+  expect(circles.slice(6).map(({ fill }) => fill)).toEqual([undefined, "blue", "orange"]);
+  expect(record({ selected: 5 })).toHaveLength(3);
 });

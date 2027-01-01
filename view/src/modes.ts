@@ -22,9 +22,13 @@ export function showModes(
   onConfirm: (mode: Mode) => void,
 ): void {
   section.hidden = modes.length === 0;
+  const focused = document.activeElement?.closest<HTMLElement>("li");
+  const heldId = focused && section.contains(focused) ? focused.dataset.mode : undefined;
   section.querySelector("ul")?.replaceChildren(
     ...modes.toReversed().map((mode) => {
       const item = document.createElement("li");
+      item.dataset.mode = mode.mode_id;
+      item.tabIndex = -1; // so that the focus can go here when the button is gone
       const lines = [mode.name, `${EVIDENCE[mode.evidence]}. Severity: ${mode.severity}.`];
       if (mode.notes) lines.push(mode.notes);
       if (mode.status === "confirmed") lines.push("Confirmed by you");
@@ -40,7 +44,9 @@ export function showModes(
         button.textContent = "Confirm";
         button.setAttribute("aria-label", `Confirm ${mode.name}`);
         button.addEventListener("click", () => {
-          button.disabled = true;
+          // Not `disabled`, which would drop the focus while the server answers.
+          if (button.getAttribute("aria-disabled") === "true") return;
+          button.setAttribute("aria-disabled", "true");
           onConfirm(mode);
         });
         item.append(button);
@@ -48,4 +54,9 @@ export function showModes(
       return item;
     }),
   );
+  if (heldId === undefined) return;
+  // Someone who uses the keyboard was in this list, and would otherwise start at the top again.
+  const items = [...section.querySelectorAll("li")];
+  const item = items.find((other) => other.dataset.mode === heldId);
+  (item?.querySelector("button") ?? item)?.focus({ preventScroll: true });
 }

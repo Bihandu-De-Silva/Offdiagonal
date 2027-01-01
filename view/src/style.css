@@ -1,16 +1,18 @@
+/* The group colours are checked in colours.test.ts: each stands out from the background, and no two
+   look alike, also to people who are colour-blind. */
 :root {
   color-scheme: light dark;
   --surface: #ffffff;
   --ink: #191919;
   --ink-soft: #666666;
-  --group-1: #257de0;
-  --group-2: #f47230;
-  --group-3: #00b894;
-  --group-4: #f2a600;
-  --group-5: #ee7fac;
-  --group-6: #008a17;
-  --group-7: #6a4ce2;
-  --group-8: #ec4647;
+  --group-1: #1255e4;
+  --group-2: #74221b;
+  --group-3: #009d91;
+  --group-4: #db6e01;
+  --group-5: #b30aa5;
+  --group-6: #00700d;
+  --group-7: #977ad3;
+  --group-8: #a4505e;
 }
 
 /* The host's choice (data-theme) wins over the system's. */
@@ -19,14 +21,14 @@
     --surface: #191919;
     --ink: #efefef;
     --ink-soft: #9c9c9c;
-    --group-1: #338ced;
-    --group-2: #e76624;
-    --group-3: #00a888;
-    --group-4: #d28e05;
-    --group-5: #e24d8b;
-    --group-6: #0aac23;
-    --group-7: #9887ef;
-    --group-8: #eb6263;
+    --group-1: #486ef7;
+    --group-2: #c85807;
+    --group-3: #04f5f6;
+    --group-4: #ffc700;
+    --group-5: #d72cac;
+    --group-6: #74b508;
+    --group-7: #d38aff;
+    --group-8: #ff9089;
   }
 }
 
@@ -34,14 +36,14 @@
   --surface: #191919;
   --ink: #efefef;
   --ink-soft: #9c9c9c;
-  --group-1: #338ced;
-  --group-2: #e76624;
-  --group-3: #00a888;
-  --group-4: #d28e05;
-  --group-5: #e24d8b;
-  --group-6: #0aac23;
-  --group-7: #9887ef;
-  --group-8: #eb6263;
+  --group-1: #486ef7;
+  --group-2: #c85807;
+  --group-3: #04f5f6;
+  --group-4: #ffc700;
+  --group-5: #d72cac;
+  --group-6: #74b508;
+  --group-7: #d38aff;
+  --group-8: #ff9089;
 }
 
 body {
@@ -66,13 +68,8 @@ main {
   height: 360px;
 }
 
-[data-large="true"] {
-  box-sizing: border-box;
-  height: calc(100dvh - 24px); /* the screen without the body's padding */
-  min-height: 420px;
-}
-
-#stage {
+#stage,
+#picture {
   display: flex;
   flex-direction: column;
   gap: 8px 16px;
@@ -80,43 +77,93 @@ main {
 
 /* The canvas would otherwise stop its box from shrinking. */
 #map {
+  position: relative;
   min-width: 0;
+  border-radius: 8px;
 }
 
-[data-large="true"] #stage {
-  flex: 1;
-  min-height: 0;
-}
-
+/* In a narrow window the panel goes under the map, and the page scrolls. The map has a fixed
+   size, so that it doesn't jump when the text changes. */
 [data-large="true"] #map {
-  flex: 1;
-  min-height: 0;
-}
-
-/* Beside the map when there is room, otherwise under it. A fixed size either way, so that the
-   map doesn't jump when the text changes. */
-[data-large="true"] aside {
-  flex: none;
-  height: 156px;
-  overflow-y: auto;
+  height: max(45dvh, 240px);
 }
 
 @media (min-width: 640px) {
+  [data-large="true"] {
+    box-sizing: border-box;
+    height: calc(100dvh - 24px); /* the screen without the body's padding */
+    min-height: 420px;
+  }
+
   [data-large="true"] #stage {
+    flex: 1;
     flex-direction: row;
+    min-height: 0;
+  }
+
+  [data-large="true"] #picture {
+    flex: 1;
+    min-width: 0;
   }
 
   [data-large="true"] #map {
-    height: auto; /* all of the row */
+    flex: 1;
+    height: auto; /* all that is left */
+    min-height: 0;
   }
 
   [data-large="true"] aside {
+    flex: none;
     width: 200px;
-    height: auto;
+    overflow-y: auto;
   }
 }
 
-[data-large="false"] :is(#selection, #modes) {
+/* What is selected stays in sight while the list of clusters scrolls, unless there is no room. */
+@media (min-height: 480px) {
+  [data-large="true"] #now {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    padding-bottom: 4px;
+    background: var(--color-background-primary, var(--surface));
+  }
+
+  /* So that a button that gets the focus isn't behind it. */
+  :is(#modes, #clusters) :is(button, li) {
+    scroll-margin-top: 200px;
+  }
+}
+
+/* Shown while the map has the keyboard's attention. */
+#keys {
+  position: absolute;
+  inset: auto 8px 8px;
+  display: none;
+  padding: 2px 8px;
+  border: 1px solid;
+  border-radius: 6px;
+  background: var(--color-background-primary, var(--surface));
+  font-size: 13px;
+  pointer-events: none;
+}
+
+#map:focus-visible #keys {
+  display: block;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-text-primary, var(--ink));
+  outline-offset: 2px;
+}
+
+/* The panel scrolls, so an outline outside it would be cut off. */
+aside :focus-visible {
+  outline-offset: -3px;
+}
+
+[data-large="false"] :is(#selection, #modes, #clusters),
+[data-large="false"] #keys {
   display: none;
 }
 
@@ -134,7 +181,7 @@ h2 {
   margin-bottom: 8px;
 }
 
-#modes ul {
+:is(#modes, #clusters) ul {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -151,6 +198,37 @@ h2 {
 }
 
 #modes p:not(:first-child) {
+  font-size: 13px;
+}
+
+#modes,
+#clusters {
+  margin-bottom: 12px;
+}
+
+#modes[hidden],
+#clusters[hidden] {
+  display: none;
+}
+
+#clusters p {
+  margin-bottom: 4px;
+  color: var(--color-text-secondary, var(--ink-soft));
+  font-size: 13px;
+}
+
+#clusters button {
+  width: 100%;
+  margin-bottom: 4px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+#clusters button span {
+  display: block;
+}
+
+#clusters button span + span {
   font-size: 13px;
 }
 
@@ -177,8 +255,12 @@ h2 {
   justify-content: space-between;
 }
 
-#outcome:not(:has(p:not(:empty))) {
-  display: none;
+/* Empty ones take no room, but they stay in the page: a screen reader reads a message aloud only
+   if it already knew the place where the message appears. */
+#outcome:not(:has(p:not(:empty))),
+#superseded:empty {
+  position: absolute;
+  margin: 0;
 }
 
 canvas {
@@ -205,11 +287,10 @@ main:is([data-state="loading"], [data-state="processing"]) canvas {
   animation: pulse 1.6s ease-in-out infinite;
 }
 
-[data-state="error"] :is(#stage, #key, #toolbar, #fullscreen, #notes) {
+[data-state="error"] :is(#stage, #toolbar, #fullscreen) {
   display: none;
 }
 
-#superseded:empty,
 #retry[hidden] {
   display: none;
 }
@@ -287,12 +368,16 @@ button:enabled:hover {
   background: color-mix(in srgb, currentcolor 8%, transparent);
 }
 
-button:disabled {
+button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.5;
 }
 
 #tools {
   display: flex;
+}
+
+#tools button {
+  position: relative;
 }
 
 #tools button:first-child {
@@ -304,8 +389,15 @@ button:disabled {
   border-radius: 0 6px 6px 0;
 }
 
-#tools button[aria-pressed="true"] {
-  background: color-mix(in srgb, currentcolor 16%, transparent);
+/* Swapped colours, because a slightly darker grey is too little of a difference to see. */
+:is(#tools, #clusters) button[aria-pressed="true"] {
+  border-color: var(--color-text-primary, var(--ink));
+  background: var(--color-text-primary, var(--ink));
+  color: var(--color-background-primary, var(--surface));
+}
+
+#tools button:focus-visible {
+  z-index: 1; /* above its neighbour, which would cover half of the outline */
 }
 
 #legend button {
@@ -316,4 +408,28 @@ button:disabled {
 #legend button[aria-pressed="true"] {
   border-color: currentcolor;
   color: var(--color-text-primary, var(--ink));
+}
+
+/* Fingers need more room than a mouse. */
+@media (pointer: coarse) {
+  button,
+  select,
+  #legend button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* With forced colours, such as Windows contrast themes, backgrounds are taken away. The label
+   colours have to stay, and a pressed button needs another sign. */
+@media (forced-colors: active) {
+  .disc {
+    forced-color-adjust: none;
+  }
+
+  button[aria-pressed="true"],
+  #legend button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -4px;
+  }
 }

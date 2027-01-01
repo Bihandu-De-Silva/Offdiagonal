@@ -11,10 +11,13 @@ Evidence, speed, safety and accessibility.
 - `bench/recovery.py` measures how often real patterns are found. The README says where the method fails.
 - `bench/speed.py` measures how long everything takes.
 - A security policy, tests for each known threat, and weekly checks of the dependencies.
+- A list of clusters beside the map, keyboard control of the map, and two-finger zoom.
 
 ### Changed
 
 - Large files are ready sooner: 50,000 rows took 56 seconds instead of 93 on a test machine with 4 cores.
+- Label colours have better contrast, and colour-blind people can tell them apart.
+- A selected cluster has a clearer outline, and narrow windows have a better layout.
 
 ### Fixed
 
@@ -22,6 +25,7 @@ Evidence, speed, safety and accessibility.
 - Some invisible characters in a dataset still reached the agent.
 - A rare word could appear in the name of a cluster.
 - Columns with long names couldn't be used in rules under the name that was shown.
+- The keyboard focus got lost after some buttons.
 
 ## 0.3.0 (not released yet)
 

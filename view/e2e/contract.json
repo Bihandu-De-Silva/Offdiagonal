@@ -18,6 +18,15 @@
     "n_rows": 40,
     "n_errors": 20
   },
+  "get_run": {
+    "explore": {
+      "clusters": [
+        { "cluster_id": 0, "name": "invoice, tax, refund", "n_rows": 40, "n_errors": 20 },
+        { "cluster_id": 7, "name": "parcel, late, lost", "n_rows": 50, "n_errors": 10 }
+      ],
+      "n_clusters": 2
+    }
+  },
   "get_map_state": {
     "failure_modes": [
       {

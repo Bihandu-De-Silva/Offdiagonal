@@ -71,6 +71,8 @@ uv run offdiagonal demo
 
 In a chat app that can't show the map, such as a terminal, ask the agent to pick a cluster or to select rows by a rule. Everything else works the same, but a failure mode can only be confirmed there if the app can show a form.
 
+Everything on the map works with the keyboard: pick a cluster in the list beside it. The colours are chosen to stay apart for colour-blind people.
+
 ## Your own files
 
 A file needs one row per text, with the text, the correct label and the predicted label. CSV, JSONL and Parquet work, up to 50,000 rows and 200 MB. No row may be longer than 10 million characters.

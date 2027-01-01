@@ -1,6 +1,7 @@
 import {
   confirmMode,
   connect,
+  fetchClusters,
   fetchPage,
   fetchState,
   hostSupport,
@@ -13,7 +14,8 @@ import {
   type MapState,
   updateContext,
 } from "./bridge";
-import { addMapControls, type Tool } from "./controls";
+import { clustersFrom, markCluster, showClusters } from "./clusters";
+import { addMapControls, addMapKeys, type Tool } from "./controls";
 import { groupLabels, type ColourBy } from "./groups";
 import type { Gesture } from "./lasso";
 import { recall, remember } from "./memory";
@@ -65,6 +67,8 @@ const colourBy = find<HTMLSelectElement>("#colour-by");
 const retryButton = find<HTMLButtonElement>("#retry");
 const legend = find("#legend");
 const modesSection = find("#modes");
+const clustersSection = find("#clusters");
+const map = find("#map");
 
 let runId: string | undefined;
 let points: Points | undefined;
@@ -140,6 +144,9 @@ function resize(): void {
 
 function setLarge(large: boolean): void {
   main.dataset.large = String(large);
+  // The small preview has nothing to do on the map, so the keyboard skips it there.
+  if (large) map.tabIndex = 0;
+  else map.removeAttribute("tabindex");
   draw();
   void lookForNews();
 }
@@ -212,7 +219,18 @@ async function load(run: string): Promise<void> {
   }
   applyColours();
   updateState();
-  await restoreSelection(run, points);
+  await Promise.all([restoreSelection(run, points), listClusters(run, points)]);
+}
+
+/** Lists the clusters, which is how to select one without a mouse. */
+async function listClusters(run: string, all: Points): Promise<void> {
+  const list = await fetchClusters(run).catch(() => clustersFrom(all));
+  showClusters(clustersSection, list, (cluster) => report(selectCluster(cluster)));
+  markSelected();
+}
+
+function markSelected(): void {
+  markCluster(clustersSection, selected?.kind === "cluster" ? selected.cluster : undefined);
 }
 
 /**
@@ -230,6 +248,7 @@ async function restoreSelection(run: string, all: Points): Promise<void> {
   } else if (region.kind === "cluster") {
     selected = { kind: "cluster", cluster: region.cluster_id };
   }
+  markSelected();
   showSaved(state.selection, all);
   clearButton.disabled = false;
   showMessage(
@@ -303,6 +322,7 @@ function chooseTool(next: Tool): void {
 
 function select(marks: Marks | undefined): void {
   selected = marks;
+  markSelected();
   saved = undefined;
   counting = marks !== undefined;
   saving.forget();
@@ -321,7 +341,7 @@ function showSaved(answer: Saved, all: Points): void {
   updateState();
 }
 
-const HINT = "Draw around some points, or click to select the nearest cluster.";
+const HINT = "Draw around some points, click one to select its cluster, or choose a cluster in the list.";
 const saving = newestOnly(({ run, region }: { run: string; region: Region }) =>
   saveSelection(run, region),
 );
@@ -336,6 +356,11 @@ async function finishGesture(gesture: Gesture): Promise<string | undefined> {
   }
   const cluster = nearestCluster(points, gesture.at);
   if (cluster === undefined) return "There are no clusters here. Draw around some points.";
+  return selectCluster(cluster);
+}
+
+async function selectCluster(cluster: number): Promise<string | undefined> {
+  if (!runId || !points || superseded) return "The map can't be used now.";
   select({ kind: "cluster", cluster });
   return save(runId, points, { kind: "cluster", cluster_id: cluster });
 }
@@ -387,6 +412,7 @@ onClick(askButton, async () => {
 onClick(fullscreenButton, async () => {
   if (!(await openFullscreen())) return "The chat app kept the map in the chat.";
   setLarge(true);
+  map.focus({ preventScroll: true }); // the button that had it is gone
   return "";
 });
 
@@ -394,20 +420,25 @@ const zoomFromMiddle = (factor: number) =>
   moveView((old) => zoomAt(old, { x: old.width / 2, y: old.height / 2 }, factor));
 find("#zoom-in").addEventListener("click", () => zoomFromMiddle(BUTTON_ZOOM));
 find("#zoom-out").addEventListener("click", () => zoomFromMiddle(1 / BUTTON_ZOOM));
-find("#reset").addEventListener("click", () =>
-  moveView(({ width, height }) => wholeMap(width, height)),
-);
+const showWholeMap = () => moveView(({ width, height }) => wholeMap(width, height));
+find("#reset").addEventListener("click", showWholeMap);
+addMapKeys(map, { change: moveView, reset: showWholeMap });
 colourBy.addEventListener("change", () => {
   applyColours();
   keepMemory();
 });
-retryButton.addEventListener("click", () => runId && void load(runId));
+retryButton.addEventListener("click", () => {
+  if (!runId) return;
+  numbers.focus(); // the button goes away, and this says how it went
+  void load(runId);
+});
 find("#lasso").addEventListener("click", () => chooseTool("lasso"));
 find("#pan").addEventListener("click", () => chooseTool("pan"));
 clearButton.addEventListener("click", () => {
   if (saved && runId) void tellAgent(runId, undefined);
   select(undefined);
-  showMessage(outcome, "");
+  showMessage(outcome, "Selection cleared.");
+  map.focus({ preventScroll: true }); // the button can't be used now, so it can't keep it
 });
 
 const large = () => main.dataset.large === "true";
