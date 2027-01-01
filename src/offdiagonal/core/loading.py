@@ -25,6 +25,7 @@ from offdiagonal.core.reading import (
     Value,
     count,
     is_missing,
+    read_names,
     read_table,
     unsupported,
 )
@@ -88,7 +89,7 @@ def load_predictions(
     """
     limits = limits or Limits.from_environment()
     kind = kind_of(path)
-    data = _read_bytes(path, limits)
+    data = read_bytes(path, limits)
     table = read_table(data, kind, limits)
     warnings = list(table.warnings)
     _name_columns(table, warnings)
@@ -108,7 +109,28 @@ def kind_of(path: Path) -> FileKind:
     return kind
 
 
-def _read_bytes(path: Path, limits: Limits) -> bytes:
+def check_columns(
+    data: bytes, kind: FileKind, columns: Mapping[str, str] | None, limits: Limits
+) -> tuple[dict[str, str], list[str]]:
+    """Find the columns without reading the rows, so the agent hears at once if one is missing.
+
+    Returns the same choice as load_predictions, and the names of the other columns. Only a JSONL
+    file whose first lines lack a column is read as a whole, to be sure that it is missing.
+    """
+    table, complete = read_names(data, kind, limits)
+    _name_columns(table, [])
+    try:
+        chosen = _choose_columns(table, columns or {})
+    except LoadError:
+        if complete:
+            raise
+        table = read_table(data, kind, limits)
+        _name_columns(table, [])
+        chosen = _choose_columns(table, columns or {})
+    return chosen, [name for name in table.names if name not in chosen.values()]
+
+
+def read_bytes(path: Path, limits: Limits) -> bytes:
     """Read the file once. Everything after this uses these bytes, so it can't change halfway."""
     too_large = unsupported(
         f"The file is larger than {limits.max_mb:,} MB, which is the limit. Keep fewer rows or "
@@ -146,8 +168,8 @@ def _name_columns(table: RawTable, warnings: list[str]) -> None:
             while f"{name} ({number})" in seen:
                 number += 1
             warnings.append(
-                f"More than one column is called {_quote(name)}. The first one keeps the name and "
-                f"another became {_quote(f'{name} ({number})')}."
+                f"More than one column is called {quote(name)}. The first one keeps the name and "
+                f"another became {quote(f'{name} ({number})')}."
             )
             name = f"{name} ({number})"
         seen.add(name)
@@ -161,7 +183,7 @@ def _choose_columns(table: RawTable, wanted: Mapping[str, str]) -> dict[str, str
     if unknown := [name for name in wanted if name not in FIELDS]:
         raise LoadError(
             "COLUMNS_MISSING",
-            f"{_quote(unknown[0])} can't be mapped. The names that can are {', '.join(FIELDS)}. "
+            f"{quote(unknown[0])} can't be mapped. The names that can are {', '.join(FIELDS)}. "
             "Every other column is kept as extra information.",
         )
     chosen = dict(wanted)
@@ -169,7 +191,7 @@ def _choose_columns(table: RawTable, wanted: Mapping[str, str]) -> dict[str, str
     if absent:
         raise LoadError(
             "COLUMNS_MISSING",
-            f"The file has no column {_quote(absent[0])}. {_describe_columns(table.names)}",
+            f"The file has no column {quote(absent[0])}. {_describe_columns(table.names)}",
         )
     if len(set(chosen.values())) < len(chosen):
         raise LoadError("COLUMNS_MISSING", "Two fields can't use the same column.")
@@ -194,7 +216,7 @@ def _choose_columns(table: RawTable, wanted: Mapping[str, str]) -> dict[str, str
     for name in REQUIRED:
         if chosen[name] in table.nested:
             raise unsupported(
-                f"The column {_quote(chosen[name])} holds lists or objects. Each text and each "
+                f"The column {quote(chosen[name])} holds lists or objects. Each text and each "
                 "label must be a single value."
             )
     return chosen
@@ -216,7 +238,7 @@ def _suggest_columns(missing: Iterable[str], names: Sequence[str]) -> dict[str, 
 
 
 def _describe_columns(names: Sequence[str]) -> str:
-    listed = ", ".join(_quote(name) for name in names[:NAMES_IN_MESSAGE])
+    listed = ", ".join(quote(name) for name in names[:NAMES_IN_MESSAGE])
     more = f" and {len(names) - NAMES_IN_MESSAGE} more" if len(names) > NAMES_IN_MESSAGE else ""
     return f"Its columns are {listed}{more}."
 
@@ -253,7 +275,7 @@ def _build_rows(
         as_text = [_as_text(value) for value in given]
         if any(is_missing(value) for value in given) or len(set(as_text)) < len(as_text):
             warnings.append(
-                f"Some IDs in {_quote(chosen['id'])} are missing or used twice, so rows are "
+                f"Some IDs in {quote(chosen['id'])} are missing or used twice, so rows are "
                 "identified by their number in the file."
             )
             extra.append(chosen["id"])
@@ -270,7 +292,7 @@ def _build_rows(
         confidence = _as_confidence(pick(chosen["confidence"]))
         if confidence is None:
             warnings.append(
-                f"The column {_quote(chosen['confidence'])} is not used as confidence, because "
+                f"The column {quote(chosen['confidence'])} is not used as confidence, because "
                 "not every value is a number from 0 to 1."
             )
             extra.append(chosen["confidence"])
@@ -278,7 +300,7 @@ def _build_rows(
             rows["confidence"] = confidence
 
     if nested := [name for name in extra if name in table.nested]:
-        listed = ", ".join(_quote(name) for name in nested[:EXAMPLES_IN_WARNING])
+        listed = ", ".join(quote(name) for name in nested[:EXAMPLES_IN_WARNING])
         warnings.append(f"Left out {count(len(nested), 'column')} of lists or objects: {listed}.")
     for name in extra:
         if name not in table.nested:
@@ -312,7 +334,7 @@ def _match_labels(
     }
     if same:
         long, short = min(same.items())
-        warnings.append(f"Labels such as {_quote(short)} and {_quote(long)} were taken as equal.")
+        warnings.append(f"Labels such as {quote(short)} and {quote(long)} were taken as equal.")
     return [same.get(label, label) for label in y_true], [same.get(name, name) for name in y_pred]
 
 
@@ -406,7 +428,7 @@ def _check_rows(rows: Mapping[str, list[Any]], warnings: list[str]) -> int:
         spellings[normalise(label)].add(label)
     if alike := sorted(sorted(group) for group in spellings.values() if len(group) > 1):
         listed = "; ".join(
-            " and ".join(_quote(label) for label in group[:EXAMPLES_IN_WARNING])
+            " and ".join(quote(label) for label in group[:EXAMPLES_IN_WARNING])
             for group in alike[:EXAMPLES_IN_WARNING]
         )
         warnings.append(
@@ -448,6 +470,6 @@ def _lacks_spaces(text: str) -> bool:
     return len(WITHOUT_SPACES.findall(start)) > letters / 2
 
 
-def _quote(text: str) -> str:
+def quote(text: str) -> str:
     """Python's own way of writing a text shows spaces at the ends and invisible characters."""
     return repr(text if len(text) <= MAX_NAME else text[: MAX_NAME - 1] + "…")

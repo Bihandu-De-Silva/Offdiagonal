@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import contract from "./contract.json" with { type: "json" };
-import { openInHost, RUN, toolResult, type Message } from "./host";
+import { openInHost, RUN, toolError, toolResult, type Message } from "./host";
 
 const MAP_MAX = 4095;
 const MARGIN = 12;
@@ -183,4 +183,26 @@ test("the preview in the chat can't be drawn on", async ({ page }) => {
   await drawLasso(page);
   await page.waitForTimeout(200);
   expect(saves(sent)).toEqual([]);
+});
+
+test("a run that isn't ready shows its progress, and then the map", async ({ page }) => {
+  let ready = false;
+  const sent = await openInHost(page, {
+    points: () =>
+      ready ? toolResult(contract.get_map_points) : toolError(contract.run_not_ready),
+    started: "The run is 10% done, now embedding.",
+  });
+  await expect(view(page).getByText("Call get_run")).toBeHidden();
+  ready = true;
+  await expect(view(page).getByText("1,000 rows, 140 errors")).toBeVisible();
+  await drawLasso(page);
+  await expect(view(page).getByText("40 rows, 20 errors")).toBeVisible();
+  expect(sent.filter(({ params }) => params.name === "get_map_points")).toHaveLength(2);
+});
+
+test("a run that failed shows the reason", async ({ page }) => {
+  await openInHost(page, {
+    points: () => toolError("RUN_FAILED: The run failed. The disk is full."),
+    started: "The disk is full.",
+  });
 });

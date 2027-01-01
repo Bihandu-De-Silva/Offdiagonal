@@ -55,6 +55,7 @@ async def test_the_host_is_told_which_tools_exist_and_who_may_see_them() -> None
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         view = (await client.read_resource(VIEW_URI)).contents[0]
     assert set(tools) == {
+        "load_predictions",
         "get_run",
         "open_error_map",
         "describe_selection",
@@ -292,7 +293,7 @@ async def test_errors_say_what_to_do_next(store: Store, run_id: str) -> None:
         assert result.is_error
         return str(result.content)
 
-    message = await error("open_error_map", run_id=waiting)
+    message = await error("get_map_points", run_id=waiting)
     assert "RUN_NOT_READY" in message
     assert "get_run" in message
     message = await error("open_error_map", run_id=failed)

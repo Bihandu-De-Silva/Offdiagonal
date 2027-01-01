@@ -10,7 +10,6 @@ Only the second process loads the slow libraries, and nothing else may load umap
 """
 
 import argparse
-import errno
 import logging
 import os
 import sqlite3
@@ -18,18 +17,26 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from contextlib import suppress
 
 import numpy as np
 
+from offdiagonal.core.loading import load_predictions, quote
 from offdiagonal.core.logs import describe_crash, log_to_stderr
-from offdiagonal.core.reading import whole_number_setting
+from offdiagonal.core.reading import LoadError
 from offdiagonal.core.split import normalise, split_rows
-from offdiagonal.core.store import NotFoundError, Run, RunEndedError, Split, Store
-from offdiagonal.runs import start_next, worker_command
+from offdiagonal.core.store import (
+    NotFoundError,
+    Run,
+    RunEndedError,
+    Split,
+    Store,
+    is_disk_full,
+)
+from offdiagonal.runs import start_next, time_limit, worker_command
 
 HEARTBEAT_SECONDS = 5.0
-TIME_LIMIT_MINUTES = 15
 
 logger = logging.getLogger("offdiagonal.worker")  # __name__ is "__main__" in the real process
 
@@ -51,11 +58,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         logger.error("Stopped by an error\n%s", describe_crash(error))
         return 1
     return 0
-
-
-def time_limit() -> int:
-    """In minutes. Raises LoadError if the setting is not a number."""
-    return whole_number_setting("OFFDIAGONAL_WORKER_TIMEOUT", TIME_LIMIT_MINUTES)
 
 
 def supervise(store: Store, run_id: str, limit_seconds: float | None = None) -> None:
@@ -146,7 +148,7 @@ def _exit_if_abandoned(store: Store, run_id: str) -> None:
 
 
 def process_run(store: Store, run_id: str) -> Run:
-    """Take a run whose rows are saved, and make it ready to explore."""
+    """Take a run whose rows or file are saved, and make it ready to explore."""
     try:
         return _process(store, run_id)
     except (NotFoundError, RunEndedError):
@@ -158,14 +160,12 @@ def process_run(store: Store, run_id: str) -> Run:
 
 
 def _explain(error: Exception) -> tuple[str, str]:
-    """A code and a message. Never the error's own message, which could quote a held-out row."""
+    """A code and a message. Not the error's own message, which could quote a held-out row."""
     if isinstance(error, MemoryError):
         return "OUT_OF_MEMORY", "There was not enough memory. Close other programs or load less"
-    disk_full = (isinstance(error, OSError) and error.errno == errno.ENOSPC) or (
-        isinstance(error, sqlite3.OperationalError)
-        and error.sqlite_errorcode == sqlite3.SQLITE_FULL
-    )
-    if disk_full:
+    if isinstance(error, LoadError):
+        return error.code, str(error)  # written for the user, and quotes no rows
+    if is_disk_full(error):
         return "DISK_FULL", "The disk is full. Make some space and load the data again"
     return "INTERNAL", f"Processing stopped with {type(error).__name__}"
 
@@ -180,14 +180,28 @@ def _process(store: Store, run_id: str) -> Run:
         store.set_stage(run_id, stage, progress)
         logger.info("Now %s", stage)
 
-    seed = int(store.get_run(run_id).config["seed"])
+    config = store.get_run(run_id).config
+    seed = int(config["seed"])
 
-    begin("splitting", 0.0)
-    rows = store.load_rows(run_id)
+    warnings: Sequence[str] = ()
+    if file := store.source_file(run_id):
+        begin("reading the file", 0.0)
+        loaded = load_predictions(file, config["columns"])
+        rows, warnings = loaded.rows, loaded.warnings
+        with suppress(OSError):  # on Windows, a virus scanner may have it open
+            file.unlink()
+    else:
+        rows = store.load_rows(run_id)
+
+    begin("splitting", 0.05)
     texts: list[str] = rows["text"]
     is_error = np.array(rows["y_true"]) != np.array(rows["y_pred"])
     confirm = split_rows(texts, is_error, seed)
     store.save_split(run_id, Split(seed, confirm))
+    if warnings:
+        labels = np.array([rows["y_true"], rows["y_pred"]])
+        held_out = set(labels.ravel().tolist()) - set(labels[:, ~confirm].ravel().tolist())
+        store.save_warnings(run_id, _hide(held_out, warnings))
 
     if len({normalise(text) for text in texts}) < 2:
         # Identical texts have no similarities to draw, so they share one spot, in no group.
@@ -208,6 +222,14 @@ def _process(store: Store, run_id: str) -> Run:
     store.save_rows(run_id, rows)
     logger.info("Done")
     return store.finish_run(run_id, n_rows=len(texts), n_errors=int(is_error.sum()))
+
+
+def _hide(labels: Iterable[str], warnings: Sequence[str]) -> list[str]:
+    """Take out labels that only held-out rows have. The warnings are shown to the agent."""
+    hidden = list(warnings)
+    for label in labels:
+        hidden = [text.replace(quote(label), "(a label in the held-out half)") for text in hidden]
+    return hidden
 
 
 if __name__ == "__main__":

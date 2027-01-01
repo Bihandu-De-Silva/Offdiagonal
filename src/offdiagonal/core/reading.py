@@ -23,6 +23,7 @@ import pyarrow.parquet as pq
 
 MAX_TEXT = 20_000  # characters kept of any value
 MAX_COLUMNS = 200
+LINES_FOR_NAMES = 100
 UNPACKED_FACTOR = 5  # a compressed file may unpack to this many times the size limit
 DELIMITERS = ",;\t|"
 
@@ -43,7 +44,7 @@ class LoadError(ValueError):
 
     def __init__(self, code: LoadErrorCode, message: str) -> None:
         super().__init__(message)
-        self.code = code
+        self.code: LoadErrorCode = code
 
 
 def unsupported(message: str) -> LoadError:
@@ -104,6 +105,35 @@ def read_table(data: bytes, kind: FileKind, limits: Limits) -> RawTable:
     if not table.row_numbers:
         raise unsupported("The file has no rows of data.")
     return table
+
+
+def read_names(data: bytes, kind: FileKind, limits: Limits) -> tuple[RawTable, bool]:
+    """Read only the names of the columns, which is quick for a file of any size.
+
+    The second value is False if there may be more names further on. Every line of a JSONL file
+    can have its own, and we look at the first few.
+    """
+    if kind == "jsonl":
+        start = io.BytesIO(data)
+        lines = [line for line in (start.readline() for _ in range(LINES_FOR_NAMES)) if line]
+        complete = start.tell() >= len(data)
+        try:
+            return _read_jsonl(b"".join(lines), limits), complete
+        except LoadError:
+            if complete:
+                raise
+            return RawTable(), False  # the rest of the file may be better
+    if kind == "csv":
+        with _open_text(data) as file:
+            delimiter = _find_delimiter(file)
+            try:
+                rows = csv.reader(file, delimiter=delimiter, strict=True)
+                names = next((row for row in rows if row), [])
+            except csv.Error as error:
+                raise _damaged_csv(1, error) from error
+        _check_columns(len(names))
+        return RawTable(names=names), True
+    return _read_parquet(data, limits, names_only=True), True
 
 
 def _check_columns(n_columns: int) -> None:
@@ -188,10 +218,7 @@ def _read_csv(data: bytes, limits: Limits) -> RawTable:
                 for column, value in zip(table.columns, row, strict=True):
                     column.append(value[: MAX_TEXT + 1])
         except csv.Error as error:
-            raise unsupported(
-                f"The CSV file is damaged near line {reader.line_num:,} ({error}). Often a text "
-                "holds a quote that is not doubled."
-            ) from error
+            raise _damaged_csv(reader.line_num, error) from error
     if delimiter != ",":
         name = {";": "semicolons", "\t": "tabs", "|": "vertical bars"}[delimiter]
         table.warnings.append(f"The columns were read as separated by {name}, not commas.")
@@ -199,6 +226,13 @@ def _read_csv(data: bytes, limits: Limits) -> RawTable:
         table, broken, "They have a different number of cells than the header. Put texts in quotes."
     )
     return table
+
+
+def _damaged_csv(line: int, error: csv.Error) -> LoadError:
+    return unsupported(
+        f"The CSV file is damaged near line {line:,} ({error}). Often a text holds a quote that is "
+        "not doubled."
+    )
 
 
 def _find_delimiter(file: io.TextIOWrapper) -> str:
@@ -247,7 +281,7 @@ def _lines(file: io.TextIOWrapper) -> Iterator[str]:
     return (line for line in file if line.strip())
 
 
-def _read_parquet(data: bytes, limits: Limits) -> RawTable:
+def _read_parquet(data: bytes, limits: Limits, *, names_only: bool = False) -> RawTable:
     try:
         source = pa.BufferReader(data)
         schema = pq.read_schema(source)
@@ -267,6 +301,10 @@ def _read_parquet(data: bytes, limits: Limits) -> RawTable:
             raise unsupported("The file is too large once it is unpacked. Keep fewer columns.")
 
         table = RawTable(names=list(schema.names))
+        if names_only:
+            nested = zip(schema.names, schema.types, strict=True)
+            table.nested = {name for name, kind in nested if pa.types.is_nested(kind)}
+            return table
         content = file.read()
         table.row_numbers = list(range(1, content.num_rows + 1))
         for name, column in zip(table.names, content.columns, strict=True):

@@ -1,7 +1,9 @@
 """The tools the agent sees (spec section 6.2). app.py registers them."""
 
+import hashlib
 import os
 import time
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from mcp.server.apps import EXTENSION_ID
@@ -12,10 +14,15 @@ from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel, ConfigDict, Field
 
 from offdiagonal.core.contrast import CONTRAST_COLUMNS, Contrast, Tally, describe_group
+from offdiagonal.core.folders import find_allowed_file
+from offdiagonal.core.loading import check_columns, kind_of, read_bytes
+from offdiagonal.core.reading import Limits, LoadError
 from offdiagonal.core.selection import rows_in_region
-from offdiagonal.core.store import Run, Store
+from offdiagonal.core.store import Run, Store, is_disk_full
 from offdiagonal.core.summary import SUMMARY_COLUMNS, Summary, summarise
-from offdiagonal.runs import describe_progress
+from offdiagonal.core.text import clean
+from offdiagonal.demo import queue_demo_run
+from offdiagonal.runs import describe_progress, run_config, start_next, time_limit
 from offdiagonal.server.errors import (
     NO_RUNS,
     describe_failure,
@@ -23,9 +30,13 @@ from offdiagonal.server.errors import (
     find_run,
     find_selection,
     open_store,
+    tool_error,
 )
 
 RECENT_RUNS = 10
+DEMO = "demo"  # not a possible file, because it has no type
+MAX_NAME = 100
+MAX_COLUMNS_LISTED = 30
 MAX_CONFUSIONS = 10
 MAX_CLUSTERS = 20
 CLUSTERS_IN_TEXT = 5
@@ -54,6 +65,15 @@ class RunState(BaseModel):
     stage: str | None
     progress: float
     created_at: str
+
+
+class LoadReport(BaseModel):
+    summary: str
+    run_id: str
+    name: str
+    status: str
+    columns: dict[str, str] = Field(description="Which column of the file is used for what")
+    other_columns: list[str] = Field(description="Kept as extra information about each row")
 
 
 class ConfusionReport(BaseModel):
@@ -88,6 +108,9 @@ class RunReport(BaseModel):
     summary: str
     runs: list[RunState] = Field(description="The run asked for, or the most recent ones")
     accuracy: float | None = Field(default=None, description="Over all rows of the run")
+    warnings: list[str] = Field(
+        default=[], description="Problems found in the file. Tell the user about them"
+    )
     explore: ExploreReport | None = Field(default=None, description="Only when the run is ready")
 
 
@@ -149,10 +172,82 @@ def load_summary(store: Store, run_id: str) -> Summary:
     return summarise(store.load_rows(run_id, SUMMARY_COLUMNS), store.load_split(run_id).confirm)
 
 
+def load_predictions(
+    path: Annotated[
+        str,
+        Field(description='A .csv, .jsonl or .parquet file, or "demo" for made-up support tickets'),
+    ],
+    columns: Annotated[
+        dict[str, str] | None,
+        Field(
+            description="Only if the file uses other names than text, y_true and y_pred. For "
+            'example {"text": "message", "y_true": "label", "y_pred": "prediction"}'
+        ),
+    ] = None,
+    name: Annotated[str | None, Field(description="What to call the run")] = None,
+) -> LoadReport:
+    """Load a file with a text classifier's predictions, and start preparing its error map.
+
+    Returns at once with a run ID, while the work goes on. open_error_map shows the progress to
+    the user, and get_run tells you about it. Only files in folders the user allowed can be read.
+    """
+    store = open_store()
+    other: list[str] = []
+    try:
+        time_limit()  # the worker needs this setting, and here a mistake in it can be reported
+        known = {run.run_id for run in store.list_runs()}
+        if path.strip().lower() == DEMO:
+            run = queue_demo_run(store)
+        else:
+            run, other = _queue_file(store, find_allowed_file(path), columns, name)
+    except LoadError as error:
+        raise tool_error(error.code, str(error)) from error
+    except Exception as error:
+        if is_disk_full(error):
+            raise tool_error("DISK_FULL", "there is no space left to save the data.") from error
+        raise
+
+    start_next(store)
+    run = find_run(store, run.run_id)
+    if run.run_id not in known:
+        summary = "Started. Large files take several minutes."
+    elif run.status == "ready":
+        summary = "This was loaded before with the same settings, so here is that run. It is ready."
+    else:
+        summary = f"This is already being loaded. {describe_progress(run)}"
+    return LoadReport(
+        summary=f"{summary} Show it with open_error_map.",
+        run_id=run.run_id,
+        name=run.name,
+        status=run.status,
+        columns=run.config.get("columns", {}),
+        other_columns=[clean(column, MAX_NAME) for column in other[:MAX_COLUMNS_LISTED]],
+    )
+
+
+def _queue_file(
+    store: Store, file: Path, columns: dict[str, str] | None, name: str | None
+) -> tuple[Run, list[str]]:
+    """Copy the file into a new run. The worker reads the copy, so later changes don't matter."""
+    limits = Limits.from_environment()
+    kind = kind_of(file)
+    data = read_bytes(file, limits)
+    chosen, other = check_columns(data, kind, columns, limits)
+    sha256 = hashlib.sha256(data).hexdigest()
+    config = {**run_config(), "format": kind, "columns": chosen}
+    run = store.find_same_run(sha256, config)
+    if run is None:
+        title = clean(name or file.name, MAX_NAME) or "Untitled"
+        run = store.create_run(title, file.name, sha256, config, file=(kind, data))
+    return run, other
+
+
 def get_run(run_id: str | None = None) -> RunReport:
     """Get a run's status and, once it is ready, its accuracy, most confused labels and clusters.
 
-    Leave out run_id to list the most recent runs.
+    Leave out run_id to list the most recent runs. While a run is being prepared, this gives its
+    progress. That takes minutes for a large file, so don't call this over and over: tell the
+    user, or show them the progress with open_error_map.
     """
     store = open_store()
     if run_id is None:
@@ -174,6 +269,7 @@ def get_run(run_id: str | None = None) -> RunReport:
             f"{summary.n_rows:,} rows of the explore half. Open the map with open_error_map."
         ),
         runs=[_state(run)],
+        warnings=run.warnings,
         accuracy=round(1 - n_errors / n_rows, 4) if n_rows else None,
         explore=ExploreReport(
             n_rows=summary.n_rows,
@@ -204,9 +300,20 @@ def _state(run: Run) -> RunState:
 def open_error_map(run_id: str) -> Annotated[CallToolResult, MapStamp]:
     """Show the interactive error map of a run. get_run lists the run IDs.
 
-    Read what the user selects on it with describe_selection.
+    It also works while the run is being prepared. Then the user sees the progress first, and the
+    map appears by itself. Read what they select on it with describe_selection.
     """
     store = open_store()
+    stamp = MapStamp(run_id=run_id, created_at=time.time_ns() // 1_000_000)
+    run = find_run(store, run_id)
+    if run.status in ("queued", "running"):
+        text = (
+            f"{describe_progress(run)} The user sees the progress, and then the map. Call get_run "
+            "before you say anything about the errors."
+        )
+        return CallToolResult(
+            content=[TextContent(type="text", text=text)], structured_content=stamp.model_dump()
+        )
     find_ready_run(store, run_id)
     summary = load_summary(store, run_id)
     lines = [
@@ -221,7 +328,6 @@ def open_error_map(run_id: str) -> Annotated[CallToolResult, MapStamp]:
             f"{cluster.n_errors} of {cluster.n_rows} rows wrong"
             for cluster in worst
         ]
-    stamp = MapStamp(run_id=run_id, created_at=time.time_ns() // 1_000_000)
     return CallToolResult(
         content=[TextContent(type="text", text="\n".join(lines))],
         structured_content=stamp.model_dump(),

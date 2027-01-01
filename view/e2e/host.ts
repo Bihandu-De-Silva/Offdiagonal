@@ -16,6 +16,10 @@ export type Options = {
   /** What the chat app says it can do. */
   capabilities?: Record<string, object>;
   displayMode?: "inline" | "fullscreen";
+  /** Answers get_map_points. The default answers at once with the points in contract.json. */
+  points?: () => object;
+  /** A text that shows the view has started. */
+  started?: string;
   /** Answers save_selection. The default answers at once with the numbers in contract.json. */
   save?: () => Promise<Record<string, unknown>>;
 };
@@ -25,6 +29,8 @@ export const toolResult = (data: object) => ({
   content: [{ type: "text", text: "for the agent" }],
   structuredContent: data,
 });
+
+export const toolError = (text: string) => ({ isError: true, content: [{ type: "text", text }] });
 
 /**
  * A small fake chat app: a page that holds the view in a sandbox and speaks the MCP Apps
@@ -37,6 +43,8 @@ export async function openInHost(page: Page, options: Options = {}): Promise<Mes
   const {
     capabilities = { serverTools: {}, updateModelContext: { text: {} }, message: { text: {} } },
     displayMode = "fullscreen",
+    points = () => toolResult(contract.get_map_points),
+    started = "1,000 rows, 140 errors",
     save = () => Promise.resolve(toolResult(contract.save_selection)),
   } = options;
   const sent: Message[] = [];
@@ -58,7 +66,7 @@ export async function openInHost(page: Page, options: Options = {}): Promise<Mes
     if (message.method === "ui/notifications/initialized") return undefined;
     sent.push(message);
     if (message.method !== "tools/call") return {};
-    if (message.params.name === "get_map_points") return toolResult(contract.get_map_points);
+    if (message.params.name === "get_map_points") return points();
     if (message.params.name === "save_selection") return save();
     throw new Error(`The view called an unknown tool: ${String(message.params.name)}`);
   });
@@ -95,6 +103,6 @@ export async function openInHost(page: Page, options: Options = {}): Promise<Mes
     },
     { html, run: RUN },
   );
-  await page.frameLocator("iframe").getByText("1,000 rows, 140 errors").waitFor();
+  await page.frameLocator("iframe").getByText(started).waitFor();
   return sent;
 }

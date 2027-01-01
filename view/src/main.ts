@@ -19,6 +19,7 @@ import {
   nearestCluster,
   type Points,
 } from "./points";
+import { whenReady } from "./progress";
 import { paint, type Look, type Marks } from "./render";
 import {
   contextFor,
@@ -128,7 +129,7 @@ async function open(run: string): Promise<void> {
   if (run === runId) return; // the tool's input and its result both name the run
   runId = run;
   try {
-    points = await loadPoints((cursor) => fetchPage(run, cursor));
+    points = await whenReady(() => loadPoints((cursor) => fetchPage(run, cursor)), showProgress);
   } catch (error) {
     fail(`The map could not be loaded. ${error instanceof Error ? error.message : ""}`);
     return;
@@ -138,6 +139,12 @@ async function open(run: string): Promise<void> {
   find("#correct-label").textContent = describeCorrect(points);
   find("#key").hidden = false;
   applyColours();
+}
+
+function showProgress(text: string): void {
+  main.dataset.state = "processing";
+  // Only when it changes, because a screen reader reads it out each time.
+  if (numbers.textContent !== text) showMessage(numbers, text);
 }
 
 /** Runs an action and shows its outcome, so a feature the host refuses is visible, not silent. */

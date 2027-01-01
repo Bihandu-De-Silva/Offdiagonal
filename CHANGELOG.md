@@ -4,7 +4,13 @@ Versions follow [semantic versioning](https://semver.org/). Before 1.0, a minor 
 
 ## Unreleased
 
-- Code to load and check CSV, JSONL and Parquet files. It isn't connected to the chat yet.
+- `load_predictions` loads your own CSV, JSONL or Parquet file from the chat. The path `demo` gives the made-up tickets.
+- Only files in the folders you list in `OFFDIAGONAL_ROOTS` can be opened. Without that setting, only the demo loads.
+- The slow work runs in a process of its own, one run at a time, so the chat stays responsive. It carries on if the chat app is closed, where the system allows that.
+- A run that is cut off is marked as interrupted, and one that takes over 15 minutes is stopped (`OFFDIAGONAL_WORKER_TIMEOUT`).
+- The map shows the progress of a run that isn't ready, and then appears by itself.
+- Loading the same file with the same settings again gives the same run.
+- Logs no longer contain full paths, and each run has its own `worker.log`.
 
 ## 0.1.0 (not released yet)
 

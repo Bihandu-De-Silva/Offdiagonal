@@ -10,7 +10,7 @@ The name comes from the confusion matrix. Correct predictions sit on the diagona
 
 *The large map with the demo data, shown in a test page.*
 
-> **Status: early development.** Version 0.1 works with made-up demo data. You can circle errors on the map, and the agent knows which ones you mean. You can't load your own file or test an explanation on held-out rows yet. See [Roadmap](#roadmap).
+> **Status: early development.** You can load your own file or made-up demo data, circle errors on the map, and the agent knows which ones you mean. You can't test an explanation on held-out rows yet. See [Roadmap](#roadmap).
 
 ## The problem
 
@@ -66,9 +66,37 @@ uv run offdiagonal demo
 2. Press **Open map**, then draw around a group with many solid dots. Those are the errors.
 3. Press **Ask about these**, or type your own question.
 
-**If something doesn't work**
+## Your own files
+
+A file needs one row per text, with the text, the correct label and the predicted label. CSV, JSONL and Parquet work, up to 50,000 rows and 200 MB.
+
+**1. Allow a folder.** The server opens no file outside the folders you list, whatever the agent asks for. Add `OFFDIAGONAL_ROOTS` to the config from step 3, with the full path of the folder:
+
+```json
+"args": ["run", "--directory", "/full/path/to/offdiagonal", "offdiagonal", "serve"],
+"env": { "OFFDIAGONAL_ROOTS": "/full/path/to/my/predictions" }
+```
+
+On Windows, write each `\` as `\\`, such as `"D:\\predictions"`. For more than one folder, put `;` between them on Windows and `:` elsewhere. Then quit the chat app completely and open it again. It's best to allow a folder that holds only prediction files.
+
+**2. Ask for it.** For example: "Load predictions.csv and show me its error map." If your columns have other names than `text`, `y_true` and `y_pred`, the agent is told which columns there are and suggests which is which. An `id` and a `confidence` from 0 to 1 are used if they exist, and other columns are kept.
+
+**3. Wait for the map.** Opening the map early shows the progress. On a test machine with 4 cores, 3,000 rows took under a minute and 50,000 rows under three. The first time takes longer. You can keep chatting, and one file is prepared at a time.
+
+Loading the same file again brings back the same run.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `OFFDIAGONAL_ROOTS` | Folders the server may open files in | none, so only the demo loads |
+| `OFFDIAGONAL_MAX_ROWS` | Most rows in a file | 50,000 |
+| `OFFDIAGONAL_MAX_MB` | Largest file, in MB | 200 |
+| `OFFDIAGONAL_WORKER_TIMEOUT` | Minutes a run may take | 15 |
+
+## If something doesn't work
 
 - *The server doesn't start:* Claude Desktop may not find `uv`. Replace `"uv"` with its full path, which `where uv` (Windows) or `which uv` (macOS) prints.
+- *"PATH_NOT_ALLOWED":* the file isn't in a folder from `OFFDIAGONAL_ROOTS`, or the chat app wasn't restarted after you changed it.
+- *A run failed or was interrupted:* the message names the run's `worker.log`. Load the file again to retry.
 - *It says there are no runs:* run `uv run offdiagonal demo` again, and compare the folder it prints with what you expect. The chat app and your terminal may be using different data folders. Set `OFFDIAGONAL_HOME` to the same folder in both. In the config, that is `"env": { "OFFDIAGONAL_HOME": "/full/path/to/a/folder" }` next to `"args"`.
 - *The map says it has not been built:* repeat the `npm` commands, then restart Claude Desktop.
 
@@ -76,7 +104,7 @@ uv run offdiagonal demo
 
 ## How it will work
 
-Steps 2 to 4 work now, with demo data.
+Steps 1 to 4 work now.
 
 1. **Load** a file of predictions: the text, the correct label and the predicted label.
 2. **Look** at a map of the errors in the chat, where similar texts sit close together.
@@ -138,7 +166,7 @@ flowchart LR
 
 ## Privacy
 
-Version 0.1 only knows its own made-up demo data, so there is nothing private in it. It's worth knowing the following before you plan to use a later version on sensitive text.
+Read this before you load sensitive text.
 
 **"Local" describes where the analysis runs. It does not mean your data stays on your computer.** Any row the agent reads goes to the AI model's provider as part of the chat, and previews on the map may pass through the chat app's systems.
 
@@ -146,10 +174,11 @@ What limits this today:
 
 - The agent gets at most 20 example rows per question, 8 unless it asks for more, each cut to 300 characters.
 - Setting `OFFDIAGONAL_SHARE_TEXT` to `false` holds back the example rows. The agent still sees numbers, labels and the names of the clusters, which are made of words from your texts.
+- The server only opens files in folders you have allowed. It looks up where a link really leads first.
+- Its logs hold no text from your data and no full paths.
 - There is no telemetry.
 
-Runs are saved on your computer: on Windows in `.offdiagonal` in your user folder, elsewhere in your system's usual folder for program data. `OFFDIAGONAL_HOME` changes that.
-Planned for when you can load your own files: the server will only open files in folders you have allowed.
+Runs are saved on your computer: on Windows in `.offdiagonal` in your user folder, elsewhere in your system's usual folder for program data. `OFFDIAGONAL_HOME` changes that. A run holds its own copy of your rows.
 
 Two risks remain. The working copy of the data on your disk is not encrypted. And text in a dataset can contain instructions aimed at the agent (prompt injection). The design reduces that risk but can't remove it.
 
@@ -216,7 +245,7 @@ The same checks run on every pull request, with Python on both Linux and Windows
 | `src/offdiagonal/core/` | Analysis code. It never imports MCP, and a test enforces this |
 | `src/offdiagonal/server/` | The MCP server |
 | `view/` | The map that appears in the chat |
-| `src/offdiagonal/worker.py` | The slow steps: splitting, embedding, the map and the groups |
+| `src/offdiagonal/worker.py` | The slow steps, in a process of their own: reading, splitting, embedding, the map and the groups |
 | `view/e2e/` | Browser tests, and the messages the view and the server agree on |
 | `tests/` | Python tests |
 

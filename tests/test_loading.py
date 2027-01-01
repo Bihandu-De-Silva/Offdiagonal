@@ -14,7 +14,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from offdiagonal.core import loading, project
-from offdiagonal.core.loading import Predictions, load_predictions
+from offdiagonal.core.loading import Predictions, check_columns, load_predictions
 from offdiagonal.core.reading import MAX_TEXT, Limits, LoadError
 from offdiagonal.core.split import split_rows
 from offdiagonal.core.store import Store
@@ -485,3 +485,42 @@ def test_no_file_gives_anything_but_a_load_error(
     else:
         assert len({len(column) for column in loaded.rows.values()}) == 1
         pa.table(loaded.rows)  # pyright: ignore[reportUnknownMemberType] - it can be saved
+
+
+# Checking only the columns
+
+
+@pytest.mark.parametrize(
+    ("kind", "write"), [("csv", as_csv), ("jsonl", as_jsonl), ("parquet", as_parquet)]
+)
+def test_the_quick_check_agrees_with_a_full_load(
+    load: Load, kind: Any, write: Callable[[Table], bytes]
+) -> None:
+    data = table(channel=["email"] * 300)
+    renamed = {"message" if name == "text" else name: values for name, values in data.items()}
+    content = write(renamed)
+    limits = Limits()
+    chosen, other = check_columns(content, kind, {"text": "message"}, limits)
+    assert chosen == load(content, kind, columns={"text": "message"}).columns
+    assert other == ["channel"]
+    with pytest.raises(LoadError) as quick:
+        check_columns(content, kind, None, limits)
+    full = error_from(load, content, kind)
+    assert (quick.value.code, str(quick.value)) == (full.code, str(full))
+
+
+def test_the_quick_check_looks_further_in_jsonl_before_it_refuses() -> None:
+    """A column may first appear after the lines it looks at, and those may all be damaged."""
+    good = as_jsonl(table())
+    for start in (b'{"note": "x"}\n' * 200, b"not json\n" * 200):
+        chosen, _ = check_columns(start + good, "jsonl", None, Limits())
+        assert chosen == {"text": "text", "y_true": "y_true", "y_pred": "y_pred"}
+        with pytest.raises(LoadError):
+            check_columns(start[:900], "jsonl", None, Limits())
+
+
+@pytest.mark.parametrize("kind", ["csv", "jsonl", "parquet"])
+def test_the_quick_check_of_a_damaged_file_raises_only_load_errors(kind: Any) -> None:
+    for content in (b"\x00\xff\xfe" * 50, b'"never closed\n' * 50, b"PAR1", b"\xff\xfe\x00"):
+        with pytest.raises(LoadError):
+            check_columns(content, kind, None, Limits())

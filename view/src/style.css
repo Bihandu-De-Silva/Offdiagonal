@@ -179,7 +179,7 @@ canvas:active {
   touch-action: none;
 }
 
-[data-state="loading"] canvas {
+main:is([data-state="loading"], [data-state="processing"]) canvas {
   background: color-mix(in srgb, var(--color-text-secondary, var(--ink-soft)) 15%, transparent);
   animation: pulse 1.6s ease-in-out infinite;
 }
@@ -195,7 +195,7 @@ canvas:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-state="loading"] canvas {
+  main:is([data-state="loading"], [data-state="processing"]) canvas {
     animation: none;
   }
 }

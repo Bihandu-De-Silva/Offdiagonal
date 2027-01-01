@@ -11,7 +11,9 @@ from typing import Any
 
 import pytest
 from mcp import Client
+from mcp_types import TextContent
 
+from offdiagonal.core.store import Store
 from offdiagonal.server.app import mcp
 
 pytestmark = pytest.mark.anyio
@@ -26,6 +28,20 @@ async def ask(tool: str, **arguments: object) -> dict[str, Any]:
     assert not result.is_error, result.content
     assert result.structured_content is not None
     return result.structured_content
+
+
+async def test_a_run_in_progress_is_described_as_the_view_expects(store: Store) -> None:
+    run_id = store.create_run("Slow", "b.csv", "def", {}).run_id
+    store.set_stage(run_id, "embedding", 0.1)
+    async with Client(mcp) as client:
+        opened = await client.call_tool("open_error_map", {"run_id": run_id})
+        points = await client.call_tool("get_map_points", {"run_id": run_id})
+    assert not opened.is_error  # or the chat app would not show the view at all
+    assert (opened.structured_content or {})["run_id"] == run_id
+    assert points.is_error
+    (block,) = points.content
+    assert isinstance(block, TextContent)
+    assert block.text == CONTRACT["run_not_ready"]
 
 
 async def test_the_server_accepts_and_answers_what_the_view_expects(

@@ -139,26 +139,42 @@ def test_runs_are_listed_newest_first(store: Store) -> None:
 def test_migration_adds_only_the_missing_steps(
     store: Store, run: Run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    second = "CREATE TABLE extra (x); PRAGMA user_version = 2;"
-    monkeypatch.setattr(store_module, "MIGRATIONS", (*MIGRATIONS, second))
+    added = "CREATE TABLE extra (x); PRAGMA user_version = 99;"
+    monkeypatch.setattr(store_module, "MIGRATIONS", (*MIGRATIONS, added))
 
     migrated = Store(store.folder)
 
     with migrated.connect() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 99
         assert connection.execute("SELECT * FROM extra").fetchall() == []
     assert migrated.get_run(run.run_id) == run
 
 
+def test_a_database_from_version_0_1_keeps_its_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as patch:
+        patch.setattr(store_module, "MIGRATIONS", MIGRATIONS[:1])
+        old = Store(tmp_path)
+        with old.connect() as connection:
+            connection.execute(
+                "INSERT INTO runs (run_id, name, source_name, source_sha256, config_json, status,"
+                " created_at) VALUES ('run_0123456789abcdef', 'Old', 'a.csv', 'h', '{}', 'ready',"
+                " '2026-12-30')"
+            )
+    (run,) = Store(tmp_path).list_runs()
+    assert (run.name, run.status, run.warnings) == ("Old", "ready", [])
+
+
 def test_a_failed_migration_changes_nothing(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
-    broken = "CREATE TABLE extra (x); PRAGMA user_version = 2; NOT SQL;"
+    broken = "CREATE TABLE extra (x); PRAGMA user_version = 99; NOT SQL;"
     monkeypatch.setattr(store_module, "MIGRATIONS", (*MIGRATIONS, broken))
 
     with pytest.raises(sqlite3.OperationalError):
         Store(store.folder)
 
     with store.connect() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
         tables = {row["name"] for row in connection.execute("SELECT name FROM sqlite_schema")}
     assert "extra" not in tables
 

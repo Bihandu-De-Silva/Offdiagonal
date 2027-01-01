@@ -8,6 +8,7 @@ operation opens its own connection and closes it again.
 # pyright: reportUnknownMemberType=false, reportUnknownVariableType=false
 # pyright: reportUnknownArgumentType=false
 
+import errno
 import json
 import os
 import re
@@ -33,6 +34,7 @@ BUSY_TIMEOUT_SECONDS = 5  # how long a connection waits for another process to f
 STALE_AFTER = timedelta(seconds=60)  # without a heartbeat, a worker counts as gone after this
 START_PATIENCE = timedelta(seconds=30)  # how long a new worker may take to claim its run
 WORKER_LOG = "worker.log"
+SOURCE = "source"
 RUN_ID = re.compile(r"run_[0-9a-f]{16}")
 
 INTERRUPTED = (
@@ -109,6 +111,10 @@ MIGRATIONS = (
 
     PRAGMA user_version = 1;
     """,
+    """
+    ALTER TABLE runs ADD COLUMN warnings_json TEXT NOT NULL DEFAULT '[]'; -- about the file
+    PRAGMA user_version = 2;
+    """,
 )
 
 
@@ -145,6 +151,7 @@ class Run:
     n_rows: int | None
     n_errors: int | None
     created_at: str
+    warnings: list[str]
 
 
 @dataclass(frozen=True)
@@ -243,11 +250,12 @@ class Store:
         source_sha256: str,
         config: JsonObject,
         rows: Mapping[str, Sequence[Any]] | None = None,
+        file: tuple[str, bytes] | None = None,
     ) -> Run:
         """Add a queued run and its folder. Only the file name of the source is kept.
 
-        Another process may start on the run as soon as it is listed, so pass the rows here:
-        they are saved first.
+        Another process may start on the run as soon as it is listed. So pass the rows here, or
+        the type and content of a file for the worker to read: they are saved first.
         """
         run_id = f"run_{secrets.token_hex(8)}"
         source_name = PureWindowsPath(source).name  # understands both / and \
@@ -256,6 +264,9 @@ class Store:
         try:
             if rows:
                 self.save_rows(run_id, rows)
+            if file:
+                kind, content = file
+                (folder / f"{SOURCE}.{kind}").write_bytes(content)
             with self._write() as connection:
                 row = connection.execute(
                     "INSERT INTO runs (run_id, name, source_name, source_sha256, config_json,"
@@ -388,6 +399,17 @@ class Store:
             run = self.get_run(str(values[-1]))  # raises NotFoundError if it was deleted
             raise RunEndedError(f"{run.run_id} is already {run.status}")
         return _run(row)
+
+    def source_file(self, run_id: str) -> Path | None:
+        """Our copy of the file the run was made from, until the worker has read it."""
+        return next(self.run_folder(run_id).glob(f"{SOURCE}.*"), None)
+
+    def save_warnings(self, run_id: str, warnings: Sequence[str]) -> Run:
+        return self._update_run(
+            "UPDATE runs SET warnings_json = ? WHERE run_id = ?"
+            " AND status IN ('queued', 'running') RETURNING *",
+            (json.dumps(list(warnings)), run_id),
+        )
 
     def discard_files(self, run_id: str) -> None:
         """Delete what an unfinished run left behind, apart from its log.
@@ -522,6 +544,12 @@ def _use_write_ahead_log(connection: sqlite3.Connection) -> None:
             time.sleep(0.01)
 
 
+def is_disk_full(error: BaseException) -> bool:
+    if isinstance(error, sqlite3.OperationalError):
+        return error.sqlite_errorcode == sqlite3.SQLITE_FULL
+    return isinstance(error, OSError) and error.errno == errno.ENOSPC
+
+
 def _interrupt_stale_runs(connection: sqlite3.Connection, now: datetime) -> list[str]:
     """Mark runs whose worker gave no sign of life for a while, and return their IDs.
 
@@ -546,7 +574,8 @@ def _now() -> str:
 
 def _run(row: sqlite3.Row) -> Run:
     values = dict(row)
-    return Run(config=json.loads(values.pop("config_json")), **values)
+    config, warnings = (json.loads(values.pop(name)) for name in ("config_json", "warnings_json"))
+    return Run(config=config, warnings=warnings, **values)
 
 
 def _selection(row: sqlite3.Row) -> Selection:

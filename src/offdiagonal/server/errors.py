@@ -8,6 +8,7 @@ from typing import Literal
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from offdiagonal.core.reading import LoadErrorCode
 from offdiagonal.core.store import (
     WORKER_LOG,
     NewerDatabaseError,
@@ -20,7 +21,10 @@ from offdiagonal.runs import describe_progress, start_next
 
 IDS_TO_LIST = 5
 
-Code = Literal["RUN_NOT_READY", "RUN_FAILED", "NOT_FOUND", "EMPTY_SELECTION"]
+Code = (
+    Literal["RUN_NOT_READY", "RUN_FAILED", "NOT_FOUND", "EMPTY_SELECTION", "DISK_FULL"]
+    | LoadErrorCode
+)
 
 
 def tool_error(code: Code, message: str) -> ToolError:
@@ -56,9 +60,9 @@ def find_run(store: Store, run_id: str) -> Run:
 
 
 NO_RUNS = (
-    "there are no runs yet. Ask the user to run `offdiagonal demo` in a terminal. If they "
-    "already did, the terminal and the chat app are using different data folders: set "
-    "OFFDIAGONAL_HOME to the same folder for both."
+    'there are no runs yet. Load a file with load_predictions, or use "demo" as its path for '
+    "made-up data. If the user already ran `offdiagonal demo` in a terminal, the terminal and the "
+    "chat app are using different data folders: set OFFDIAGONAL_HOME to the same one for both."
 )
 
 

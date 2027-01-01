@@ -1,4 +1,5 @@
 {
+  "run_not_ready": "Error executing tool get_map_points: RUN_NOT_READY: The run is 10% done, now embedding. Call get_run to check again.",
   "get_map_points": {
     "x": [1000, 1200, 1100, 3000, 3100],
     "y": [1000, 1000, 1200, 3000, 3000],

@@ -8,10 +8,22 @@ import os
 import subprocess
 import sys
 import threading
+from importlib.metadata import version
 
-from offdiagonal.core.store import WORKER_LOG, NotFoundError, Run, RunEndedError, Store
+from offdiagonal.core.reading import whole_number_setting
+from offdiagonal.core.store import WORKER_LOG, JsonObject, NotFoundError, Run, RunEndedError, Store
+
+TIME_LIMIT_MINUTES = 15
 
 logger = logging.getLogger(__name__)
+
+
+def run_config(seed: int = 0) -> JsonObject:
+    """The settings that decide what a run looks like. The same data and settings give one run."""
+    # A different version of any of these can draw a different map.
+    packages = ("offdiagonal", "scikit-learn", "umap-learn")
+    versions = {package: version(package) for package in packages}
+    return {"seed": seed, "embedder": "tfidf", "versions": versions}
 
 
 def start_next(store: Store) -> None:
@@ -28,6 +40,11 @@ def start_next(store: Store) -> None:
             store.fail_run(run_id, "INTERNAL", reason)
         except (NotFoundError, RunEndedError):
             pass  # someone else dealt with it
+
+
+def time_limit() -> int:
+    """How many minutes a run may take. Raises LoadError if the setting is not a number."""
+    return whole_number_setting("OFFDIAGONAL_WORKER_TIMEOUT", TIME_LIMIT_MINUTES)
 
 
 def worker_command(run_id: str, *options: str) -> list[str]:

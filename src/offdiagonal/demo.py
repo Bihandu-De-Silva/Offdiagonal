@@ -12,10 +12,10 @@ import json
 import random
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from importlib.metadata import version
 from pathlib import Path
 
 from offdiagonal.core.store import Run, Store
+from offdiagonal.runs import run_config
 
 N_ROWS = 3000
 GROUP_ROWS = 120  # about 60 in the confirm half, enough to detect these error rates
@@ -363,10 +363,7 @@ def queue_demo_run(store: Store, seed: int = 0) -> Run:
     """
     demo = generate(seed)
     sha256 = hashlib.sha256(to_csv(demo).encode("utf-8")).hexdigest()
-    # A different version of any of these can draw a different map.
-    packages = ("offdiagonal", "scikit-learn", "umap-learn")
-    versions = {package: version(package) for package in packages}
-    config = {"seed": seed, "embedder": "tfidf", "versions": versions}
+    config = run_config(seed)
     if existing := store.find_same_run(sha256, config):
         return existing
 
