@@ -1,13 +1,15 @@
 # Changelog
 
-Versions follow [semantic versioning](https://semver.org/). Before 1.0, a minor version may change how things work.
+Versions follow [semantic versioning](https://semver.org/). From 1.0 on, a change that breaks how you use Offdiagonal gets a new major version.
 
 ## 1.0.0 (not released yet)
 
-Evidence, speed, safety and accessibility.
+Evidence, speed, safety and accessibility, and an installer.
 
 ### Added
 
+- A desktop extension, `offdiagonal.mcpb`. It installs in Claude Desktop without a terminal, and has settings for the allowed folders and for example rows.
+- `offdiagonal serve` accepts the allowed folders as arguments.
 - `bench/recovery.py` measures how often real patterns are found. The README says where the method fails.
 - `bench/speed.py` measures how long everything takes.
 - A security policy, tests for each known threat, and weekly checks of the dependencies.
@@ -15,6 +17,7 @@ Evidence, speed, safety and accessibility.
 
 ### Changed
 
+- The demo run is built again, because a run belongs to the version that made it.
 - Large files are ready sooner: 50,000 rows took 56 seconds instead of 93 on a test machine with 4 cores.
 - Label colours have better contrast, and colour-blind people can tell them apart.
 - A selected cluster has a clearer outline, and narrow windows have a better layout.
@@ -26,6 +29,11 @@ Evidence, speed, safety and accessibility.
 - A rare word could appear in the name of a cluster.
 - Columns with long names couldn't be used in rules under the name that was shown.
 - The keyboard focus got lost after some buttons.
+
+### Known limits
+
+- No support for Macs with an Intel processor or for Windows on ARM, because libraries Offdiagonal needs don't exist for them.
+- Not tested with a screen reader yet.
 
 ## 0.3.0 (not released yet)
 

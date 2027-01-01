@@ -11,7 +11,7 @@ import type { Stamp } from "./newest";
 import type { Region, Saved } from "./selection";
 
 const app = new App(
-  { name: "offdiagonal-map", version: "0.3.0" },
+  { name: "offdiagonal-map", version: "1.0.0" },
   { availableDisplayModes: ["inline", "fullscreen"] },
 );
 

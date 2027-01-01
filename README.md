@@ -2,15 +2,19 @@
 
 **Circle your model's mistakes. Your agent sees what you circled.**
 
-Offdiagonal is a tool for finding out *why* a text classifier gets things wrong. It puts an interactive map of the classifier's errors inside a chat with an AI agent. You draw a lasso around a group that looks suspicious and the agent describes what sets it apart. Then the explanation is tested on rows that neither of you has seen.
+Offdiagonal finds out *why* a text classifier gets things wrong, inside a chat with an AI agent:
 
-The name comes from the confusion matrix. Correct predictions sit on the diagonal, and everything interesting is off it.
+1. **Circle.** Draw a lasso around a suspicious group on a map of the errors.
+2. **Ask.** The agent knows exactly which rows you mean, and says what sets them apart.
+3. **Test.** The explanation is checked on rows that neither of you has seen, because a group that looks bad may only be bad luck.
 
 ![The error map, with a lasso around a group in which 54.4% of the predictions are wrong, against 12.4% elsewhere](https://raw.githubusercontent.com/Bihandu-De-Silva/offdiagonal/main/docs/images/map.png)
 
 *The large map with the demo data, shown in a test page.*
 
-> **Status: early development.** You can load your own file or made-up demo data, circle errors on the map, ask the agent about them, test an explanation on held-out rows, save what holds up, and export a report. See [Roadmap](#roadmap).
+It runs on your computer as a [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server. [Install it](#install), or read [why the test matters](#why-the-held-out-test-matters) and [how often it finds real patterns](#how-well-are-real-patterns-found).
+
+> **Version 1.0 is being released.** If the download below isn't there yet, [build it from the source](#other-ways-to-install).
 
 ## The problem
 
@@ -21,13 +25,49 @@ An AI agent helps less than you might expect, for two reasons:
 - **You can't point.** An agent can print 200 failures, but you have no easy way to say "these ones, here".
 - **It is easy to be convinced.** An agent can write a plausible explanation for almost any group of rows, whether or not it is true.
 
-Offdiagonal is designed around both.
+Offdiagonal is designed around both. The name comes from the confusion matrix: correct predictions sit on the diagonal, and everything interesting is off it.
 
-## Quickstart
+## Install
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/), [Node.js](https://nodejs.org/) 24.15 or newer in the 24 series, [Git](https://git-scm.com/), and a chat app that supports MCP Apps. These steps use Claude Desktop.
+For the [Claude desktop app](https://claude.ai/download), without a terminal. You need Windows on an Intel or AMD processor, or a Mac with an Apple processor (M1 or newer).
 
-**1. Get the code and build it.** uv installs Python itself if you don't have it.
+1. Download [offdiagonal.mcpb](https://github.com/Bihandu-De-Silva/offdiagonal/releases/latest/download/offdiagonal.mcpb).
+2. In Claude, open **Settings > Extensions** and drag the file onto the page. Select **Install** and confirm.
+3. Optional: under **Folders with your predictions**, pick a folder with your own files. The demo works without one.
+4. Start a new chat and ask: "Load the demo data and open its error map."
+
+The first start downloads about 200 MB and can take a few minutes. If the extension is shown as failed after that, turn it off and on again.
+
+**Then try it:**
+
+1. When the map is ready, press **Open map** and draw around a group with many solid dots. Those are the errors.
+2. Press **Ask about these**, or type your own question.
+3. Ask: "Test your best explanation on the held-out rows."
+4. If it holds up, ask: "Save it as a failure mode." Then press **Confirm** beside the map.
+5. Ask: "Export a report."
+
+In a chat app that can't show the map, such as a terminal, ask the agent to pick a cluster or to select rows by a rule. Everything else works the same, but a failure mode can only be confirmed there if the app can show a form.
+
+You don't need a mouse: pick a cluster with the keyboard, in the list beside the map. The colours are chosen to stay apart for colour-blind people.
+
+### Other ways to install
+
+**In any MCP app, with [uv](https://docs.astral.sh/uv/getting-started/installation/).** Add this to the app's MCP settings. In Claude Desktop they are under **Settings > Developer > Edit Config**.
+
+```json
+{
+  "mcpServers": {
+    "offdiagonal": {
+      "command": "uvx",
+      "args": ["offdiagonal", "serve"]
+    }
+  }
+}
+```
+
+Then quit the app completely and open it again. On Windows, quit it from the icon near the clock, because closing the window is not enough.
+
+**From the source.** You also need [Git](https://git-scm.com/) and [Node.js](https://nodejs.org/) 24.15 or newer in the 24 series.
 
 ```
 git clone https://github.com/Bihandu-De-Silva/offdiagonal.git
@@ -37,54 +77,27 @@ cd view
 npm ci
 npm run build
 cd ..
-```
-
-**2. Make the demo run.** It needs no internet connection. The first time can take a minute or two, because a library compiles itself.
-
-```
 uv run offdiagonal demo
 ```
 
-**3. Tell Claude Desktop about it.** Open **Settings > Developer > Edit Config** and add this to the file, with the full path of the folder you cloned. On Windows, write each `\` in the path as `\\`.
+The last command is a test, and prepares the demo data. In the settings above, use `"command": "uv"` and `"args": ["run", "--directory", "/full/path/to/offdiagonal", "offdiagonal", "serve"]`. On Windows, write each `\` in a path as `\\`.
 
-```json
-{
-  "mcpServers": {
-    "offdiagonal": {
-      "command": "uv",
-      "args": ["run", "--directory", "/full/path/to/offdiagonal", "offdiagonal", "serve"]
-    }
-  }
-}
-```
-
-**4. Quit Claude Desktop completely and open it again.** On Windows, quit it from the icon near the clock, because closing the window is not enough.
-
-**5. Try it.**
-
-1. Ask: "Open the error map of the demo run."
-2. Press **Open map**, then draw around a group with many solid dots. Those are the errors.
-3. Press **Ask about these**, or type your own question.
-4. Ask: "Test your best explanation on the held-out rows."
-5. If it holds up, ask: "Save it as a failure mode." Then press **Confirm** beside the map.
-6. Ask: "Export a report."
-
-In a chat app that can't show the map, such as a terminal, ask the agent to pick a cluster or to select rows by a rule. Everything else works the same, but a failure mode can only be confirmed there if the app can show a form.
-
-Everything on the map works with the keyboard: pick a cluster in the list beside it. The colours are chosen to stay apart for colour-blind people.
+[docs/host-support.md](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/docs/host-support.md) lists which apps can show the map, and what was tried in them.
 
 ## Your own files
 
 A file needs one row per text, with the text, the correct label and the predicted label. CSV, JSONL and Parquet work, up to 50,000 rows and 200 MB. No row may be longer than 10 million characters.
 
-**1. Allow a folder.** The server opens no file outside the folders you list, whatever the agent asks for. Add `OFFDIAGONAL_ROOTS` to the config from step 3, with the full path of the folder:
+**1. Allow a folder.** The server opens no file outside the folders you list, whatever the agent asks for. It's best to allow a folder that holds only prediction files.
+
+- *With the extension:* open its settings under **Settings > Extensions** and pick the folder under **Folders with your predictions**.
+- *Otherwise:* add `OFFDIAGONAL_ROOTS` with the full path of the folder, next to `"args"`:
 
 ```json
-"args": ["run", "--directory", "/full/path/to/offdiagonal", "offdiagonal", "serve"],
 "env": { "OFFDIAGONAL_ROOTS": "/full/path/to/my/predictions" }
 ```
 
-On Windows, write each `\` as `\\`, such as `"D:\\predictions"`. For more than one folder, put `;` between them on Windows and `:` elsewhere. Then quit the chat app completely and open it again. It's best to allow a folder that holds only prediction files.
+On Windows, write each `\` as `\\`, such as `"D:\\predictions"`. For more than one folder, put `;` between them on Windows and `:` elsewhere. Then quit the chat app completely and open it again.
 
 **2. Ask for it.** For example: "Load predictions.csv and show me its error map." If your columns have other names than `text`, `y_true` and `y_pred`, the agent is told which columns there are and suggests which is which. An `id` and a `confidence` from 0 to 1 are used if they exist, and other columns are kept.
 
@@ -94,22 +107,25 @@ Loading the same file again brings back the same run.
 
 The [walkthrough](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/docs/walkthrough.md) does all of this with a real public dataset. Three ideas about a banking classifier are tested there, and one of them doesn't hold up.
 
+These settings go into `"env"` as well. The extension has only the folders and whether the agent may read example rows.
+
 | Setting | Meaning | Default |
 |---|---|---|
 | `OFFDIAGONAL_ROOTS` | Folders the server may open files in | none, so only the demo loads |
+| `OFFDIAGONAL_SHARE_TEXT` | `false` keeps example rows from the agent | `true` |
 | `OFFDIAGONAL_MAX_ROWS` | Most rows in a file | 50,000 |
 | `OFFDIAGONAL_MAX_MB` | Largest file, in MB | 200 |
 | `OFFDIAGONAL_WORKER_TIMEOUT` | Minutes a run may take | 15 |
 
 ## If something doesn't work
 
-- *The server doesn't start:* Claude Desktop may not find `uv`. Replace `"uv"` with its full path, which `where uv` (Windows) or `which uv` (macOS) prints.
-- *"PATH_NOT_ALLOWED":* the file isn't in a folder from `OFFDIAGONAL_ROOTS`, or the chat app wasn't restarted after you changed it.
+- *The extension can't be installed:* some versions of Claude Desktop had trouble with extension files. Update the app, or use the settings for `uvx` above.
+- *The extension fails to start:* it may still be downloading. Wait a few minutes, then turn it off and on again. On a Mac with an Intel processor, or Windows on ARM, it can't run, because libraries it needs don't exist for them.
+- *The server doesn't start:* the app may not find `uv` or `uvx`. Use its full path, which `where uvx` (Windows) or `which uvx` (macOS) prints.
+- *"PATH_NOT_ALLOWED":* the file isn't in a folder you allowed, or the chat app wasn't restarted after you changed that.
 - *A run failed or was interrupted:* the message names the run's `worker.log`. Load the file again to retry.
-- *It says there are no runs:* run `uv run offdiagonal demo` again, and compare the folder it prints with what you expect. The chat app and your terminal may be using different data folders. Set `OFFDIAGONAL_HOME` to the same folder in both. In the config, that is `"env": { "OFFDIAGONAL_HOME": "/full/path/to/a/folder" }` next to `"args"`.
-- *The map says it has not been built:* repeat the `npm` commands, then restart Claude Desktop.
-
-[docs/host-support.md](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/docs/host-support.md) lists what was tried in which chat app.
+- *It says there are no runs:* ask it to load the demo data. If you made a run in a terminal, compare the folder it prints with what you expect. The chat app and your terminal may be using different data folders. Set `OFFDIAGONAL_HOME` to the same folder in both. In the config, that is `"env": { "OFFDIAGONAL_HOME": "/full/path/to/a/folder" }` next to `"args"`.
+- *The map says it has not been built:* repeat the `npm` commands, then restart the chat app.
 
 ## How it works
 
@@ -191,7 +207,7 @@ False alarms stayed rare: a wrong idea was supported in about 1% of the datasets
 
 ## Architecture
 
-Offdiagonal is a local [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server, the standard way to give an AI agent tools. This is the design:
+MCP is the standard way to give an AI agent tools. This is the design:
 
 ```mermaid
 flowchart LR
@@ -237,7 +253,7 @@ What limits this:
 - Its logs hold no text from your data and no full paths.
 - There is no telemetry.
 
-Runs are saved on your computer: on Windows in `.offdiagonal` in your user folder, elsewhere in your system's usual folder for program data. `OFFDIAGONAL_HOME` changes that. A run holds its own copy of your rows. `offdiagonal runs list` shows the runs, and `offdiagonal runs rm <run_id>` deletes one for good.
+Runs are saved on your computer: on Windows in `.offdiagonal` in your user folder, elsewhere in your system's usual folder for program data. `OFFDIAGONAL_HOME` changes that. A run holds its own copy of your rows. `offdiagonal runs list` shows the runs, and `offdiagonal runs rm <run_id>` deletes one for good. Without a terminal, delete the whole folder to remove everything. Removing the extension doesn't delete it.
 
 A report is saved in the folder of its run. It contains up to three example rows for each supported idea, unless `OFFDIAGONAL_SHARE_TEXT` is `false`. Read it before you share it.
 
@@ -245,7 +261,7 @@ Two risks remain. The working copy of the data on your disk is not encrypted. An
 
 ## Scope
 
-The first full version is for **single-label text classification**, with predictions in CSV, JSONL or Parquet files of up to 50,000 rows. It won't train models, edit your dataset or relabel anything.
+Version 1.0 is for **single-label text classification**, with predictions in CSV, JSONL or Parquet files of up to 50,000 rows. It won't train models, edit your dataset or relabel anything.
 
 ## Roadmap
 
@@ -255,7 +271,7 @@ The first full version is for **single-label text classification**, with predict
 | v0.1 | Demo data, the map, and a lasso the agent can see | Built, not released |
 | v0.2 | Your own files, and explanations tested on held-out rows | Built, not released |
 | v0.3 | Saved failure modes, a report you can share, and use without the map | Built, not released |
-| v1.0 | Benchmarks, accessibility, security review and an easy installer | Planned |
+| v1.0 | Benchmarks, accessibility, a security review and an extension that installs without a terminal | Built, not released |
 
 Progress is tracked in the [issues](https://github.com/Bihandu-De-Silva/offdiagonal/issues).
 
@@ -273,7 +289,7 @@ So lassos, embedding maps, selections an agent can see and held-out checks are n
 
 ## Development
 
-The [quickstart](#quickstart) sets up everything you need. Restart the chat app after each new build of the view, because the server reads it when it starts.
+[From the source](#other-ways-to-install) sets up everything you need. Restart the chat app after each new build of the view, because the server reads it when it starts.
 
 Check the Python package, from the repository root:
 
@@ -310,9 +326,12 @@ The same checks run on every pull request, with Python on both Linux and Windows
 | `src/offdiagonal/worker.py` | The slow steps, in a process of their own: reading, splitting, embedding, the map and the groups |
 | `bench/` | The false-alarm, recovery and speed measurements, and their results |
 | `view/e2e/` | Browser tests, and the messages the view and the server agree on |
+| `extension/` | The desktop extension. `uv run python extension/build.py` packs it into `dist/` |
 | `examples/` | Makes the file for the walkthrough |
 | `tests/` | Python tests |
 
 ## Licence
 
 [MIT](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/LICENSE)
+
+<!-- mcp-name: io.github.Bihandu-De-Silva/offdiagonal -->

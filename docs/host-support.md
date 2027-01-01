@@ -23,6 +23,26 @@ Which chat hosts can show the view, and what they let it do. Checked by hand, be
 
 **Selections and reloads in Claude Desktop.** Each press of the button saves a new selection (`sel_1`, then `sel_2`). The view seems to reload when it moves to the side panel and forgets the selection, although the server still has it. Since version 0.3 the view loads the newest selection from the server. The zoom is kept only by a host that offers saved view state, which Claude Desktop does not.
 
+## Which apps should show the map
+
+The [list of the Model Context Protocol](https://modelcontextprotocol.io/extensions/client-matrix), read on 31 December 2026, names these chat apps as able to show views such as the map: Claude (web and desktop), ChatGPT, VS Code with GitHub Copilot, Microsoft 365 Copilot, Cursor, Goose and Glean, and Kiro and Cherry Studio in part. **Only Claude Desktop was tried with Offdiagonal.** Offdiagonal runs on your computer, so an app also has to be able to start local servers. An app that runs only on the web can't use it.
+
+Claude Code can't show views. The analysis works there without the map.
+
+## The desktop extension
+
+| | Windows 11 | macOS, Apple processor | Linux |
+|---|---|---|---|
+| Date | not tried yet | not tried yet | 2026-12-31 |
+| Installed by dragging the file in | | | no, started by a script the way the extension's settings say |
+| First start works, or needs a second try | | | works, in 5 seconds on a very fast connection |
+| Demo data loads and the map opens | | | loads. The map wasn't opened |
+| A file from a picked folder loads | | | yes |
+| A file from another folder is refused | | | yes |
+| Turning off example rows works | | | yes |
+
+The Linux column used uv 0.9.7, the version that Claude Desktop was [reported](https://github.com/anthropics/claude-code/issues/101708) to bring along in October 2026. A Mac with an Intel processor and Windows on ARM can't run it, because numba (Intel Macs) and PyArrow (Windows on ARM) have no ready-made packages for them.
+
 ## What this means for the build
 
 1. The map renders in Claude Desktop, which was the main risk in issue 02. Its checks are complete, so M1 can start.

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Bihandu-De-Silva/offdiagonal",
+  "title": "Offdiagonal",
+  "description": "Circle a text classifier's errors on a map, and test why they happen on held-out rows.",
+  "repository": {
+    "url": "https://github.com/Bihandu-De-Silva/Offdiagonal",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "offdiagonal",
+      "version": "1.0.0",
+      "runtimeHint": "uvx",
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "serve" }],
+      "environmentVariables": [
+        {
+          "name": "OFFDIAGONAL_ROOTS",
+          "description": "Folders the server may open files in, with ; between them on Windows and : elsewhere. Without it, only the demo data loads.",
+          "format": "string",
+          "isRequired": false
+        },
+        {
+          "name": "OFFDIAGONAL_SHARE_TEXT",
+          "description": "Set to false to keep example rows from the agent.",
+          "format": "string",
+          "default": "true",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}

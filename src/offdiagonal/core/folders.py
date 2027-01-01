@@ -126,5 +126,6 @@ def _not_allowed(roots: list[Path]) -> LoadError:
         )
     return LoadError(
         "PATH_NOT_ALLOWED",
-        f"{problem} in the chat app's settings for this server, and to restart the app.",
+        f"{problem} in the chat app's settings for this server, and to restart the app. "
+        'In the settings of the desktop extension it is called "Folders with your predictions".',
     )

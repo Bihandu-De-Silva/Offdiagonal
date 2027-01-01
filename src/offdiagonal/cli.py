@@ -1,6 +1,7 @@
 """Command line entry point."""
 
 import argparse
+import os
 import sys
 import time
 from collections.abc import Sequence
@@ -17,7 +18,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--version", action="version", version=f"offdiagonal {__version__}")
     commands = parser.add_subparsers(dest="command")
-    commands.add_parser("serve", help="run the MCP server over stdio, for a chat host to start")
+    serve = commands.add_parser(
+        "serve", help="run the MCP server over stdio, for a chat host to start"
+    )
+    serve.add_argument(
+        "folders",
+        nargs="*",
+        help="folders the server may open files in, instead of the ones in OFFDIAGONAL_ROOTS",
+    )
     commands.add_parser("demo", help="build a run from made-up support tickets, to try things out")
     runs = commands.add_parser("runs", help="list the saved runs, or delete one")
     actions = runs.add_subparsers(dest="action", required=True)
@@ -33,6 +41,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         from offdiagonal.server.app import mcp  # slow to import, so only when serving
 
         log_to_stderr()
+        _allow(arguments.folders)
         mcp.run()
         return 0
     if arguments.command == "demo":
@@ -41,6 +50,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _list_runs() if arguments.action == "list" else _delete_run(arguments.run_id)
     parser.print_help()
     return 0
+
+
+def _allow(folders: Sequence[str]) -> None:
+    """Allow these folders. The desktop extension passes the ones picked in its settings this way.
+
+    An app may pass on the name of a setting that was left empty, such as ${user_config.folders}.
+    """
+    from offdiagonal.core.folders import SETTING
+
+    chosen: list[str] = []
+    for folder in folders:
+        if not folder.strip() or folder.startswith("${"):
+            continue
+        if os.pathsep in folder:
+            # It would be read as two folders, and the first could be one nobody meant to allow.
+            sys.stderr.write(f'A folder with "{os.pathsep}" in its name can\'t be allowed.\n')
+            continue
+        chosen.append(folder)
+    if chosen:
+        os.environ[SETTING] = os.pathsep.join(chosen)
 
 
 def _list_runs() -> int:

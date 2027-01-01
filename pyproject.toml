@@ -1,6 +1,6 @@
 [project]
 name = "offdiagonal"
-version = "0.3.0"
+version = "1.0.0"
 description = "Circle your model's mistakes. Your agent sees what you circled."
 readme = "README.md"
 license = "MIT"
@@ -60,9 +60,10 @@ select = ["E", "F", "W", "I", "UP", "B", "S", "T20"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"] # pytest uses plain assert
 "bench/**" = ["T20"] # these are run by hand and print their results
+"extension/build.py" = ["T20"]
 
 [tool.pyright]
-include = ["src", "tests", "bench", "examples"]
+include = ["src", "tests", "bench", "examples", "extension"]
 typeCheckingMode = "strict"
 reportMissingTypeStubs = false # scikit-learn and pyarrow have none
 venvPath = "."

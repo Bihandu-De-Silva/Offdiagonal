@@ -1,0 +1,79 @@
+{
+  "manifest_version": "0.4",
+  "name": "offdiagonal",
+  "display_name": "Offdiagonal",
+  "version": "1.0.0",
+  "description": "Circle your text classifier's mistakes on a map. Claude sees what you circled and tests why they happen.",
+  "long_description": "Find out *why* a text classifier gets things wrong. Offdiagonal shows a map of its errors in the chat. Draw around a group that looks suspicious, ask what it has in common, and test the explanation on rows that were held back.\n\n**To try it,** ask: *Load the demo data and open its error map.*\n\n**The first start** downloads about 200 MB and can take a few minutes. If the extension is shown as failed after that, turn it off and on again.\n\n**Your data:** the analysis runs on your computer, but the rows Claude reads are sent to Anthropic as part of the chat. The example rows can be turned off below.\n\nNeeds Windows on an Intel or AMD processor, or a Mac with an Apple processor.",
+  "author": {
+    "name": "Bihandu De Silva",
+    "url": "https://github.com/Bihandu-De-Silva"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Bihandu-De-Silva/Offdiagonal"
+  },
+  "homepage": "https://github.com/Bihandu-De-Silva/Offdiagonal",
+  "documentation": "https://github.com/Bihandu-De-Silva/Offdiagonal#readme",
+  "support": "https://github.com/Bihandu-De-Silva/Offdiagonal/issues",
+  "icon": "icon.png",
+  "server": {
+    "type": "uv",
+    "entry_point": "start.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--frozen",
+        "--directory",
+        "${__dirname}",
+        "start.py",
+        "${user_config.folders}"
+      ],
+      "env": {
+        "OFFDIAGONAL_SHARE_TEXT": "${user_config.share_text}"
+      },
+      "platform_overrides": {
+        "win32": {
+          "env": {
+            "UV_PROJECT_ENVIRONMENT": "${HOME}/.offdiagonal/python"
+          }
+        }
+      }
+    }
+  },
+  "tools": [
+    { "name": "load_predictions", "description": "Load a file of predictions, or the demo data" },
+    { "name": "get_run", "description": "Show the progress of a file, or its accuracy and groups" },
+    { "name": "open_error_map", "description": "Open the map of the errors" },
+    { "name": "select_rows", "description": "Select a group without the map" },
+    { "name": "describe_selection", "description": "Say what sets the selected rows apart" },
+    { "name": "test_hypothesis", "description": "Test an explanation on held-out rows" },
+    { "name": "save_failure_mode", "description": "Keep a pattern under a name" },
+    { "name": "export_report", "description": "Write a report to share" },
+    { "name": "report_host", "description": "Say what this chat app supports, for finding problems" }
+  ],
+  "keywords": ["machine learning", "error analysis", "text classification", "evaluation"],
+  "license": "MIT",
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": { "python": ">=3.12" }
+  },
+  "user_config": {
+    "folders": {
+      "type": "directory",
+      "title": "Folders with your predictions",
+      "description": "Only files in these folders can be opened. Pick folders that hold nothing but prediction files. Leave it empty to use only the demo data.",
+      "multiple": true,
+      "required": false,
+      "default": []
+    },
+    "share_text": {
+      "type": "boolean",
+      "title": "Let Claude read example rows",
+      "description": "Off: Claude sees numbers, labels and distinctive words, but no rows from your file.",
+      "required": false,
+      "default": true
+    }
+  }
+}

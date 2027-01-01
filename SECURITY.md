@@ -40,7 +40,7 @@ Rows come back only in a field called `untrusted_rows`, cut to 300 characters, o
 
 ### T2. Reading files it shouldn't
 
-Only `.csv`, `.jsonl` and `.parquet` files in the folders of `OFFDIAGONAL_ROOTS` can be opened. Links are followed before the check. Without that setting, only the demo data loads. Someone who can already change files in an allowed folder could swap a file for a link between the check and the reading, but that person has access to your computer anyway.
+Only `.csv`, `.jsonl` and `.parquet` files in the folders of `OFFDIAGONAL_ROOTS`, or in those picked in the settings of the desktop extension, can be opened. Links are followed before the check. Without that setting, only the demo data loads. Someone who can already change files in an allowed folder could swap a file for a link between the check and the reading, but that person has access to your computer anyway.
 
 - [`test_a_relative_path_cannot_leave_the_folder`](tests/test_folders.py)
 - [`test_links_are_followed_before_the_check`](tests/test_folders.py)
@@ -111,7 +111,7 @@ The exact version and checksum of every package is locked. The `Audit` workflow 
 
 - [`test_every_action_is_pinned_and_every_kind_of_dependency_is_watched`](tests/test_security.py)
 
-What remains: these lists only know what somebody has found. Installing with `pip` or `uvx` picks the newest versions that fit and doesn't use the lock file.
+What remains: these lists only know what somebody has found. Installing with `pip` or `uvx` picks the newest versions that fit and doesn't use the lock file. The desktop extension does use it. The extension file isn't signed, so download it only from this repository's releases.
 
 ## The held-out rows
 
