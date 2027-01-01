@@ -44,7 +44,7 @@ def test_core_never_imports_mcp() -> None:
 
 def test_starting_the_server_does_not_load_the_slow_libraries() -> None:
     script = (
-        "import sys, offdiagonal.server.app, offdiagonal.core.store, offdiagonal.demo;"
+        "import sys, offdiagonal.server.app, offdiagonal.demo, offdiagonal.worker;"
         "assert not {'umap', 'numba', 'sklearn'} & set(sys.modules)"
     )
     subprocess.run([sys.executable, "-c", script], check=True, timeout=60)  # noqa: S603

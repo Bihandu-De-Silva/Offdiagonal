@@ -17,9 +17,9 @@ import sqlite3
 import sys
 import time
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PureWindowsPath
 from typing import IO, Any, Literal
 
@@ -30,7 +30,15 @@ from numpy.typing import NDArray
 from platformdirs import user_data_path
 
 BUSY_TIMEOUT_SECONDS = 5  # how long a connection waits for another process to finish writing
+STALE_AFTER = timedelta(seconds=60)  # without a heartbeat, a worker counts as gone after this
+START_PATIENCE = timedelta(seconds=30)  # how long a new worker may take to claim its run
+WORKER_LOG = "worker.log"
 RUN_ID = re.compile(r"run_[0-9a-f]{16}")
+
+INTERRUPTED = (
+    "Processing stopped without a reason. The computer may have been restarted, asleep or out of "
+    "memory"
+)
 
 RunStatus = Literal["queued", "running", "ready", "failed", "cancelled", "interrupted"]
 Origin = Literal["view", "agent"]
@@ -110,6 +118,10 @@ class NotFoundError(LookupError):
 
 class SplitExistsError(RuntimeError):
     """The run already has a split, and a run's split must never change."""
+
+
+class RunEndedError(RuntimeError):
+    """The run has already ended, for example because its worker seemed to be gone."""
 
 
 class NewerDatabaseError(RuntimeError):
@@ -224,13 +236,26 @@ class Store:
             for script in MIGRATIONS[_schema_version(connection) :]:
                 connection.executescript(script)
 
-    def create_run(self, name: str, source: str, source_sha256: str, config: JsonObject) -> Run:
-        """Add a queued run and its folder. Only the file name of the source is kept."""
+    def create_run(
+        self,
+        name: str,
+        source: str,
+        source_sha256: str,
+        config: JsonObject,
+        rows: Mapping[str, Sequence[Any]] | None = None,
+    ) -> Run:
+        """Add a queued run and its folder. Only the file name of the source is kept.
+
+        Another process may start on the run as soon as it is listed, so pass the rows here:
+        they are saved first.
+        """
         run_id = f"run_{secrets.token_hex(8)}"
         source_name = PureWindowsPath(source).name  # understands both / and \
         folder = self.run_folder(run_id)
         folder.mkdir(mode=0o700)
         try:
+            if rows:
+                self.save_rows(run_id, rows)
             with self._write() as connection:
                 row = connection.execute(
                     "INSERT INTO runs (run_id, name, source_name, source_sha256, config_json,"
@@ -238,7 +263,7 @@ class Store:
                     (run_id, name, source_name, source_sha256, json.dumps(config), _now()),
                 ).fetchone()
         except BaseException:
-            folder.rmdir()
+            shutil.rmtree(folder, ignore_errors=True)
             raise
         return _run(row)
 
@@ -255,25 +280,83 @@ class Store:
             rows = connection.execute("SELECT * FROM runs ORDER BY rowid DESC").fetchall()
         return [_run(row) for row in rows]
 
-    def find_ready_run(self, source_sha256: str, config: JsonObject) -> Run | None:
-        """The newest finished run of the same data with the same settings, if there is one."""
+    def find_same_run(self, source_sha256: str, config: JsonObject) -> Run | None:
+        """The newest run of the same data with the same settings, finished or on its way."""
         for run in self.list_runs():
-            if (run.status, run.source_sha256, run.config) == ("ready", source_sha256, config):
+            if (
+                run.status in ("queued", "running", "ready")
+                and run.source_sha256 == source_sha256
+                and run.config == config
+            ):
                 return run
         return None
+
+    def next_to_start(self) -> str | None:
+        """The oldest waiting run, if nothing is being processed. Whoever gets it must start it.
+
+        Runs whose worker is gone are marked as interrupted first, so they never block others.
+        """
+        now = datetime.now(UTC)
+        with self._write() as connection:
+            stopped = _interrupt_stale_runs(connection, now)
+            # For a waiting run, the heartbeat is when a worker was last started for it.
+            row = connection.execute(
+                "UPDATE runs SET heartbeat_at = ? WHERE run_id ="
+                " (SELECT run_id FROM runs WHERE status = 'queued' ORDER BY rowid LIMIT 1)"
+                " AND NOT EXISTS (SELECT 1 FROM runs WHERE status = 'running')"
+                " AND (heartbeat_at IS NULL OR heartbeat_at < ?) RETURNING run_id",
+                (now.isoformat(), (now - START_PATIENCE).isoformat()),
+            ).fetchone()
+        for run_id in stopped:
+            self.discard_files(run_id)
+        return row["run_id"] if row else None
+
+    def claim_run(self, run_id: str, worker_pid: int) -> bool:
+        """Take a waiting run, unless another one is being processed. Only one process can."""
+        now = datetime.now(UTC)
+        with self._write() as connection:
+            stopped = _interrupt_stale_runs(connection, now)
+            claimed = connection.execute(
+                "UPDATE runs SET status = 'running', stage = 'starting', worker_pid = ?,"
+                " heartbeat_at = ? WHERE run_id = ? AND status = 'queued'"
+                " AND NOT EXISTS (SELECT 1 FROM runs WHERE status = 'running')",
+                (worker_pid, now.isoformat(), run_id),
+            ).rowcount
+        for other in stopped:
+            self.discard_files(other)
+        return claimed == 1
+
+    def beat(self, run_id: str) -> bool:
+        """Record that the worker is alive. False means the run has ended, so it should stop."""
+        with self._write() as connection:
+            changed = connection.execute(
+                "UPDATE runs SET heartbeat_at = ? WHERE run_id = ? AND status = 'running'",
+                (_now(), run_id),
+            ).rowcount
+        return changed == 1
+
+    def has_worker(self, run_id: str) -> bool:
+        """Whether the run is being processed, and its worker gave a recent sign of life."""
+        oldest = (datetime.now(UTC) - STALE_AFTER).isoformat()
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM runs WHERE run_id = ? AND status = 'running' AND heartbeat_at >= ?",
+                (run_id, oldest),
+            ).fetchone()
+        return row is not None
 
     def set_stage(self, run_id: str, stage: str, progress: float) -> Run:
         """Record what the worker is doing now. Progress goes from 0 to 1."""
         return self._update_run(
-            "UPDATE runs SET status = 'running', stage = ?, progress = ? WHERE run_id = ?"
-            " RETURNING *",
-            (stage, progress, run_id),
+            "UPDATE runs SET status = 'running', stage = ?, progress = ?, heartbeat_at = ?"
+            " WHERE run_id = ? AND status IN ('queued', 'running') RETURNING *",
+            (stage, progress, _now(), run_id),
         )
 
     def finish_run(self, run_id: str, n_rows: int, n_errors: int) -> Run:
         return self._update_run(
             "UPDATE runs SET status = 'ready', stage = NULL, progress = 1, n_rows = ?,"
-            " n_errors = ? WHERE run_id = ? RETURNING *",
+            " n_errors = ? WHERE run_id = ? AND status IN ('queued', 'running') RETURNING *",
             (n_rows, n_errors, run_id),
         )
 
@@ -281,17 +364,41 @@ class Store:
         """Mark a run as failed. The stage stays, to show how far it got."""
         return self._update_run(
             "UPDATE runs SET status = 'failed', error_code = ?, error_message = ?"
-            " WHERE run_id = ? RETURNING *",
+            " WHERE run_id = ? AND status IN ('queued', 'running') RETURNING *",
             (code, message, run_id),
         )
 
+    def interrupt_run(self, run_id: str) -> Run:
+        """Mark a run whose worker disappeared without giving a reason."""
+        return self._update_run(
+            "UPDATE runs SET status = 'interrupted', error_code = 'INTERRUPTED',"
+            " error_message = ? WHERE run_id = ? AND status IN ('queued', 'running') RETURNING *",
+            (INTERRUPTED, run_id),
+        )
+
     def _update_run(self, sql: str, values: tuple[str | float, ...]) -> Run:
-        """Run one of the fixed statements above. The run ID is the last value."""
+        """Run one of the fixed statements above. The run ID is the last value.
+
+        They only change runs that haven't ended. A worker that was given up on, for instance
+        while the computer was asleep, can't bring its run back.
+        """
         with self._write() as connection:
             row = connection.execute(sql, values).fetchone()
         if row is None:
-            raise NotFoundError(f"No such run: {values[-1]}")
+            run = self.get_run(str(values[-1]))  # raises NotFoundError if it was deleted
+            raise RunEndedError(f"{run.run_id} is already {run.status}")
         return _run(row)
+
+    def discard_files(self, run_id: str) -> None:
+        """Delete what an unfinished run left behind, apart from its log.
+
+        On Windows, a file that is still open can't be deleted. It goes when the run is deleted.
+        """
+        folder = self.run_folder(run_id)
+        for path in list(folder.iterdir()) if folder.exists() else []:
+            if path.name != WORKER_LOG:
+                with suppress(OSError):
+                    path.unlink()
 
     def delete_run(self, run_id: str) -> None:
         """Delete a run, everything recorded about it, and its files."""
@@ -413,6 +520,20 @@ def _use_write_ahead_log(connection: sqlite3.Connection) -> None:
             if error.sqlite_errorcode != sqlite3.SQLITE_BUSY or time.monotonic() > deadline:
                 raise
             time.sleep(0.01)
+
+
+def _interrupt_stale_runs(connection: sqlite3.Connection, now: datetime) -> list[str]:
+    """Mark runs whose worker gave no sign of life for a while, and return their IDs.
+
+    A running run without any heartbeat was left by version 0.1, which didn't record one.
+    """
+    rows = connection.execute(
+        "UPDATE runs SET status = 'interrupted', error_code = 'INTERRUPTED', error_message = ?"
+        " WHERE status = 'running' AND (heartbeat_at IS NULL OR heartbeat_at < ?)"
+        " RETURNING run_id",
+        (INTERRUPTED, (now - STALE_AFTER).isoformat()),
+    ).fetchall()
+    return [row["run_id"] for row in rows]
 
 
 def _schema_version(connection: sqlite3.Connection) -> int:

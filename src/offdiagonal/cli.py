@@ -2,9 +2,12 @@
 
 import argparse
 import sys
+import time
 from collections.abc import Sequence
 
 from offdiagonal import __version__
+
+POLL_SECONDS = 0.5
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -32,8 +35,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _demo() -> int:
-    from offdiagonal.core.store import Store
+    from offdiagonal.core.store import WORKER_LOG, Store
     from offdiagonal.demo import queue_demo_run
+    from offdiagonal.runs import describe_progress, start_next
 
     store = Store()
     run = queue_demo_run(store)
@@ -41,10 +45,20 @@ def _demo() -> int:
         sys.stdout.write("The demo run already exists.\n")
     else:
         sys.stdout.write("Building the demo run. The first time can take a minute or two.\n")
-        sys.stdout.flush()
-        from offdiagonal.worker import process_run  # slow to import, so after the message
-
-        run = process_run(store, run.run_id)
+        # A separate process does the work, as it does for the chat app. It carries on if this
+        # command is stopped.
+        shown = ""
+        while run.status in ("queued", "running"):
+            if shown != (shown := describe_progress(run)):
+                sys.stdout.write(f"{shown}\n")
+                sys.stdout.flush()
+            start_next(store)
+            time.sleep(POLL_SECONDS)
+            run = store.get_run(run.run_id)
+        if run.status != "ready":
+            log = store.run_folder(run.run_id) / WORKER_LOG
+            sys.stderr.write(f"The run is {run.status}. {run.error_message}.\nSee {log}\n")
+            return 1
     sys.stdout.write(
         f"{run.run_id}: {run.n_rows} tickets, {run.n_errors} classified wrongly\n"
         f"Saved in {store.folder}\n"

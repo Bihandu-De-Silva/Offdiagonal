@@ -62,8 +62,8 @@ class Limits:
     @classmethod
     def from_environment(cls) -> "Limits":
         return cls(
-            max_mb=_setting("OFFDIAGONAL_MAX_MB", cls.max_mb),
-            max_rows=_setting("OFFDIAGONAL_MAX_ROWS", cls.max_rows),
+            max_mb=whole_number_setting("OFFDIAGONAL_MAX_MB", cls.max_mb),
+            max_rows=whole_number_setting("OFFDIAGONAL_MAX_ROWS", cls.max_rows),
         )
 
     def check_rows(self, n_rows: int) -> None:
@@ -74,7 +74,7 @@ class Limits:
             )
 
 
-def _setting(name: str, default: int) -> int:
+def whole_number_setting(name: str, default: int) -> int:
     text = os.environ.get(name, "").strip()
     if not text:
         return default

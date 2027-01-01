@@ -359,7 +359,7 @@ def write_demo(folder: Path, seed: int = 0, *, planted: bool = True) -> Path:
 def queue_demo_run(store: Store, seed: int = 0) -> Run:
     """Add a run with the demo data, ready for the worker.
 
-    If the same data was already processed with the same settings, return that run instead.
+    If the same data was already loaded with the same settings, return that run instead.
     """
     demo = generate(seed)
     sha256 = hashlib.sha256(to_csv(demo).encode("utf-8")).hexdigest()
@@ -367,16 +367,14 @@ def queue_demo_run(store: Store, seed: int = 0) -> Run:
     packages = ("offdiagonal", "scikit-learn", "umap-learn")
     versions = {package: version(package) for package in packages}
     config = {"seed": seed, "embedder": "tfidf", "versions": versions}
-    if existing := store.find_ready_run(sha256, config):
+    if existing := store.find_same_run(sha256, config):
         return existing
 
-    run = store.create_run("Demo tickets", DATA_FILE, sha256, config)
-    columns = {
+    rows = {
         "id": [row.id for row in demo.rows],
         "text": [row.text for row in demo.rows],
         "y_true": [row.y_true for row in demo.rows],
         "y_pred": [row.y_pred for row in demo.rows],
         "meta.channel": [row.channel for row in demo.rows],
     }
-    store.save_rows(run.run_id, columns)
-    return run
+    return store.create_run("Demo tickets", DATA_FILE, sha256, config, rows)

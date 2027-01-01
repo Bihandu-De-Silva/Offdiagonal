@@ -1,32 +1,43 @@
 import os
+import signal
 import subprocess
 import sys
+import time
+from collections.abc import Callable, Generator
+from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
 import pytest
+from mcp import Client
 
-from offdiagonal import worker
+from offdiagonal import runs, worker
+from offdiagonal.core import store as store_module
 from offdiagonal.core.cluster import UNCLUSTERED
 from offdiagonal.core.store import Run, Store
-from offdiagonal.demo import generate
+from offdiagonal.demo import generate, queue_demo_run
+from offdiagonal.server.app import mcp
 
-# Runs the real command in a new process, where any attempt to use the network is an error.
-OFFLINE_DEMO = """
-import sys
+# Python runs a module with this name whenever it starts, so it also reaches the worker. Any
+# attempt to use the network is an error, and each process leaves a file to show it was checked.
+OFFLINE = """
+import os, sys
 def refuse(event, arguments):
     if event in ("socket.connect", "socket.getaddrinfo", "socket.gethostbyname"):
         raise RuntimeError(f"Tried to use the network: {event}")
 sys.addaudithook(refuse)
-from offdiagonal.cli import main
-sys.exit(main(["demo"]))
+open(os.path.join(os.path.dirname(__file__), f"{os.getpid()}.checked"), "w").close()
 """
+DEMO = "from offdiagonal.cli import main; raise SystemExit(main(['demo']))"
 
 
 def run_demo(home: Path) -> str:
+    offline = home / "offline"
+    offline.mkdir(exist_ok=True)
+    (offline / "sitecustomize.py").write_text(OFFLINE)
     result = subprocess.run(  # noqa: S603 - runs only the script above
-        [sys.executable, "-c", OFFLINE_DEMO],
-        env={**os.environ, "OFFDIAGONAL_HOME": str(home)},
+        [sys.executable, "-c", DEMO],
+        env={**os.environ, "OFFDIAGONAL_HOME": str(home), "PYTHONPATH": str(offline)},
         capture_output=True,
         text=True,
         timeout=400,  # loading umap for the first time compiles it, which is slow
@@ -58,6 +69,8 @@ def test_the_demo_command_builds_a_complete_run(demos: tuple[Store, Store]) -> N
     demo = generate(0)
 
     assert (run.status, run.n_rows) == ("ready", len(demo.rows))
+    # The command, the watcher and the process that does the work.
+    assert len(list((store.folder / "offline").glob("*.checked"))) >= 3
     assert run.n_errors == sum(row.y_true != row.y_pred for row in demo.rows)
     assert rows["text"] == [row.text for row in demo.rows]
     assert len(store.load_split(run.run_id).confirm) == len(demo.rows)
@@ -120,7 +133,7 @@ def test_a_failure_is_recorded_without_quoting_any_row(
     def fail(texts: list[str], seed: int) -> None:
         raise ValueError(f"could not handle {texts[0]}")
 
-    monkeypatch.setattr(worker, "embed", fail)
+    monkeypatch.setattr("offdiagonal.core.embed.embed", fail)
     store = Store(tmp_path)
     run_id = new_run(store, ["private text", "another"]).run_id
     with pytest.raises(ValueError, match="private text"):
@@ -129,3 +142,188 @@ def test_a_failure_is_recorded_without_quoting_any_row(
     run = store.get_run(run_id)
     assert (run.status, run.stage, run.error_code) == ("failed", "embedding", "INTERNAL")
     assert run.error_message == "Processing stopped with ValueError"
+
+
+def test_a_full_disk_is_reported_and_the_run_leaves_nothing_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = Store(tmp_path)
+    run_id = new_run(store, ["same"] * 3).run_id
+
+    def fail(*_: object) -> None:
+        raise OSError(28, "No space left on device", "/home/me/secret")
+
+    monkeypatch.setattr(store, "save_arrays", fail)
+    with pytest.raises(OSError, match="No space"):
+        worker.process_run(store, run_id)
+    run = store.get_run(run_id)
+    assert (run.status, run.error_code) == ("failed", "DISK_FULL")
+    assert "disk is full" in (run.error_message or "")
+    assert list(store.run_folder(run_id).iterdir()) == []
+
+
+# The worker process
+
+
+def wait_for(condition: Callable[[], bool], seconds: float = 60) -> None:
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "It took too long"
+        time.sleep(0.05)
+
+
+def pretend_work(script: str) -> Callable[[str], subprocess.Popen[bytes]]:
+    """Stands in for the process that does the work."""
+
+    def start(_: str) -> subprocess.Popen[bytes]:
+        return subprocess.Popen([sys.executable, "-c", script])  # noqa: S603
+
+    return start
+
+
+SLEEP = "import time; time.sleep(60)"
+
+
+def test_a_worker_logs_its_work_and_starts_the_run_that_waited(tmp_path: Path) -> None:
+    store = Store(tmp_path)
+    first, second = (new_run(store, ["same"] * 3).run_id for _ in range(2))
+    runs.start_next(store)
+    wait_for(lambda: store.get_run(second).status == "ready")
+
+    assert store.get_run(first).status == "ready"
+    for run_id in (first, second):
+        log = (store.run_folder(run_id) / "worker.log").read_text()
+        assert "Now splitting" in log
+        assert "Done" in log
+        assert str(tmp_path) not in log
+
+
+def test_a_crash_is_logged_without_rows_or_paths(tmp_path: Path) -> None:
+    store = Store(tmp_path)
+    run_id = new_run(store, ["private text"]).run_id
+    (store.run_folder(run_id) / "rows.parquet").write_bytes(b"private text")
+    runs.start_next(store)
+    wait_for(lambda: store.get_run(run_id).status == "failed")
+    wait_for(lambda: len(list(store.run_folder(run_id).iterdir())) == 1)
+    log = (store.run_folder(run_id) / "worker.log").read_text()
+    assert "offdiagonal.core.store" in log
+    assert "private" not in log
+    assert str(tmp_path) not in log
+
+
+def test_work_that_dies_gives_interrupted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """As when the computer runs out of memory, or someone ends the process."""
+    monkeypatch.setattr(worker, "_start_work", pretend_work("import os; os._exit(9)"))
+    store = Store(tmp_path)
+    run_id = new_run(store, ["a"]).run_id
+    worker.supervise(store, run_id)
+    assert store.get_run(run_id).status == "interrupted"
+    assert list(store.run_folder(run_id).iterdir()) == []
+
+
+def test_the_time_limit_stops_the_work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(worker, "_start_work", pretend_work(SLEEP))
+    store = Store(tmp_path)
+    run_id = new_run(store, ["a"]).run_id
+    started = time.monotonic()
+    worker.supervise(store, run_id, limit_seconds=0.2)
+    assert time.monotonic() - started < 10
+    run = store.get_run(run_id)
+    assert (run.status, run.error_code) == ("failed", "TIMEOUT")
+    assert "OFFDIAGONAL_WORKER_TIMEOUT" in (run.error_message or "")
+    assert list(store.run_folder(run_id).iterdir()) == []
+
+
+def test_work_goes_on_past_a_heartbeat_and_stops_when_the_run_is_deleted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(worker, "_start_work", pretend_work(SLEEP))
+    monkeypatch.setattr(worker, "HEARTBEAT_SECONDS", 0.05)
+    store = Store(tmp_path)
+    run_id = new_run(store, ["a"]).run_id
+    beats: list[bool] = []
+    beat = store.beat
+
+    def count_beats(run_id: str) -> bool:
+        if len(beats) == 3:
+            store.delete_run(run_id)
+        beats.append(beat(run_id))
+        return beats[-1]
+
+    monkeypatch.setattr(store, "beat", count_beats)
+    worker.supervise(store, run_id)
+    assert beats == [True, True, True, False]
+    assert store.list_runs() == []
+
+
+def test_work_without_a_watcher_stops_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Stopped(Exception):
+        pass
+
+    def stop(_: int) -> None:
+        raise Stopped
+
+    monkeypatch.setattr(worker, "HEARTBEAT_SECONDS", 0.01)
+    monkeypatch.setattr(worker.os, "_exit", stop)
+    store = Store(tmp_path)
+    run_id = new_run(store, ["a"]).run_id
+    store.claim_run(run_id, 1)
+    monkeypatch.setattr(store_module, "STALE_AFTER", timedelta(seconds=0.3))
+    started = time.monotonic()
+    with pytest.raises(Stopped):
+        worker._exit_if_abandoned(store, run_id)  # pyright: ignore[reportPrivateUsage]
+    assert time.monotonic() - started > 0.25
+
+
+def test_a_worker_that_cannot_be_started_fails_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = Store(tmp_path)
+    run_id = new_run(store, ["a"]).run_id
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "missing"))
+    runs.start_next(store)
+    assert "FileNotFoundError" in (store.get_run(run_id).error_message or "")
+
+
+@pytest.fixture
+def busy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[tuple[Store, str]]:
+    """A real worker in the middle of the demo data, and a data folder the server uses too."""
+    monkeypatch.setenv("OFFDIAGONAL_HOME", str(tmp_path))
+    store = Store()
+    run_id = queue_demo_run(store).run_id
+    runs.start_next(store)
+    wait_for(lambda: store.get_run(run_id).stage not in (None, "starting"))
+    yield store, run_id
+    if store.get_run(run_id).status == "running":
+        store.interrupt_run(run_id)  # the worker notices this and stops
+
+
+def test_killing_the_worker_gives_interrupted(
+    busy: tuple[Store, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, run_id = busy
+    pid = store.get_run(run_id).worker_pid
+    assert pid
+    os.kill(pid, signal.SIGTERM)  # on Windows, this ends a process at once
+    monkeypatch.setattr(store_module, "STALE_AFTER", timedelta(seconds=1))
+    # The process that does the work may still report a new stage a few times.
+    wait_for(lambda: store.next_to_start() is None and store.get_run(run_id).status != "running")
+    assert store.get_run(run_id).status == "interrupted"
+
+
+@pytest.mark.anyio
+async def test_other_tools_answer_quickly_while_a_run_is_processed(
+    busy: tuple[Store, str],
+) -> None:
+    store, run_id = busy
+    other = worker.process_run(store, new_run(store, ["same"] * 3).run_id).run_id
+    async with Client(mcp) as client:
+        for _ in range(5):
+            for arguments in ({"run_id": other}, {"run_id": run_id}, {}):
+                started = time.monotonic()
+                result = await client.call_tool("get_run", arguments)
+                assert time.monotonic() - started < 1
+                assert not result.is_error
+    assert store.get_run(run_id).status == "running"

@@ -1,6 +1,7 @@
 import sqlite3
 import subprocess
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,7 @@ from offdiagonal.core.store import (
     NewerDatabaseError,
     NotFoundError,
     Run,
+    RunEndedError,
     Split,
     SplitExistsError,
     Store,
@@ -301,12 +303,108 @@ def test_updating_an_unknown_run_is_an_error(store: Store) -> None:
         store.set_stage("run_0000000000000000", "embedding", 0.1)
 
 
-def test_only_a_ready_run_with_the_same_data_and_settings_is_found(store: Store, run: Run) -> None:
-    assert store.find_ready_run("abc123", {"seed": 0}) is None  # still queued
+def test_a_run_with_the_same_data_and_settings_is_found_unless_it_failed(
+    store: Store, run: Run
+) -> None:
+    assert store.find_same_run("abc123", {"seed": 0}) == run
+    assert store.find_same_run("abc123", {"seed": 1}) is None
+    assert store.find_same_run("other", {"seed": 0}) is None
     ready = store.finish_run(run.run_id, 1, 0)
-    assert store.find_ready_run("abc123", {"seed": 0}) == ready
-    assert store.find_ready_run("abc123", {"seed": 1}) is None
-    assert store.find_ready_run("other", {"seed": 0}) is None
+    assert store.find_same_run("abc123", {"seed": 0}) == ready
+    failed = new_run(store)
+    store.fail_run(failed.run_id, "INTERNAL", "It broke")
+    assert store.find_same_run("abc123", {"seed": 0}) == ready
+
+
+def test_a_run_is_listed_only_once_its_rows_are_saved(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = {"text": ["a"]}
+    run = store.create_run("Mine", "a.csv", "abc", {}, rows)
+    assert store.load_rows(run.run_id) == rows
+
+    def fail(*_: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "save_rows", fail)
+    with pytest.raises(OSError, match="disk full"):
+        store.create_run("Mine", "a.csv", "abc", {}, rows)
+    assert store.list_runs() == [run]
+    assert len(list((store.folder / "runs").iterdir())) == 1
+
+
+# "x" is an error if the file exists, so a second process that gets the run would fail.
+CLAIM = """
+if store.claim_run(sys.argv[2], 1):
+    (store.run_folder(sys.argv[2]) / "claimed").open("x").close()
+"""
+
+
+def test_only_one_of_several_processes_gets_a_run(store: Store) -> None:
+    for _ in range(3):
+        run = new_run(store)
+        run_together(WAIT_FOR_START + CLAIM, 4, str(store.folder), run.run_id)
+        assert (store.run_folder(run.run_id) / "claimed").exists()
+        store.finish_run(run.run_id, 1, 0)
+
+
+def test_one_run_is_processed_at_a_time_and_the_oldest_goes_first(store: Store, run: Run) -> None:
+    second = new_run(store)
+    assert store.next_to_start() == run.run_id
+    assert store.next_to_start() is None  # its worker needs a moment to start
+    assert store.claim_run(run.run_id, 7)
+    assert store.get_run(run.run_id).worker_pid == 7
+    assert not store.claim_run(run.run_id, 8)
+    assert not store.claim_run(second.run_id, 8)
+    assert store.next_to_start() is None
+
+    store.finish_run(run.run_id, 1, 0)
+    assert store.next_to_start() == second.run_id
+    assert store.claim_run(second.run_id, 8)
+
+
+def test_a_waiting_run_gets_another_worker_if_the_first_never_came(
+    store: Store, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert store.next_to_start() == run.run_id
+    monkeypatch.setattr(store_module, "START_PATIENCE", timedelta(seconds=-1))
+    assert store.next_to_start() == run.run_id
+
+
+@pytest.mark.parametrize("notice", ["next_to_start", "claim_run"])
+def test_a_run_without_a_heartbeat_is_interrupted_and_blocks_nobody(
+    store: Store, run: Run, notice: str
+) -> None:
+    second = new_run(store)
+    store.claim_run(run.run_id, 7)
+    store.save_rows(run.run_id, {"text": ["a"]})
+    (store.run_folder(run.run_id) / "worker.log").write_text("log")
+    assert store.beat(run.run_id)
+    assert store.has_worker(run.run_id)
+    with store.connect() as connection:
+        connection.execute("UPDATE runs SET heartbeat_at = '2026-01-01' WHERE worker_pid = 7")
+    assert not store.has_worker(run.run_id)
+
+    if notice == "claim_run":
+        assert store.claim_run(second.run_id, 8)
+    else:
+        assert store.next_to_start() == second.run_id
+    assert store.get_run(run.run_id).status == "interrupted"
+    assert [path.name for path in store.run_folder(run.run_id).iterdir()] == ["worker.log"]
+
+
+def test_a_run_that_has_ended_stays_that_way(store: Store, run: Run) -> None:
+    store.claim_run(run.run_id, 7)
+    ended = store.interrupt_run(run.run_id)
+    assert not store.beat(run.run_id)
+    assert not store.claim_run(run.run_id, 8)
+    with pytest.raises(RunEndedError):
+        store.set_stage(run.run_id, "embedding", 0.1)
+    with pytest.raises(RunEndedError):
+        store.finish_run(run.run_id, 1, 0)
+    with pytest.raises(RunEndedError):
+        store.fail_run(run.run_id, "INTERNAL", "It broke")
+    assert store.get_run(run.run_id) == ended
 
 
 def test_pickled_objects_are_refused(store: Store, run: Run) -> None:

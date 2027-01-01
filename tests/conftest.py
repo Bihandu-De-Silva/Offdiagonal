@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from offdiagonal import runs
 from offdiagonal.core.store import Split, Store
 
 # x, y, true label, predicted label, in the confirm half?, cluster, cluster name
@@ -17,7 +18,12 @@ def anyio_backend() -> str:
 
 @pytest.fixture
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Store:
-    """An empty data folder that the server uses too."""
+    """An empty data folder that the server uses too. Waiting runs in it stay waiting."""
+
+    def start_nothing(*_: object) -> None:
+        pass
+
+    monkeypatch.setattr(runs, "_start_worker", start_nothing)
     monkeypatch.setenv("OFFDIAGONAL_HOME", str(tmp_path))
     return Store()
 

@@ -15,9 +15,10 @@ from offdiagonal.core.contrast import CONTRAST_COLUMNS, Contrast, Tally, describ
 from offdiagonal.core.selection import rows_in_region
 from offdiagonal.core.store import Run, Store
 from offdiagonal.core.summary import SUMMARY_COLUMNS, Summary, summarise
+from offdiagonal.runs import describe_progress
 from offdiagonal.server.errors import (
     NO_RUNS,
-    describe_progress,
+    describe_failure,
     find_ready_run,
     find_run,
     find_selection,
@@ -163,8 +164,7 @@ def get_run(run_id: str | None = None) -> RunReport:
     if run.status in ("queued", "running"):
         return RunReport(summary=describe_progress(run), runs=[_state(run)])
     if run.status != "ready":
-        reason = run.error_message or "No reason was recorded"
-        return RunReport(summary=f"The run is {run.status}. {reason}.", runs=[_state(run)])
+        return RunReport(summary=describe_failure(store, run), runs=[_state(run)])
 
     n_rows, n_errors = run.n_rows or 0, run.n_errors or 0
     summary = load_summary(store, run_id)

@@ -1,0 +1,74 @@
+"""Gets runs processed, each by a worker process of its own (spec section ADR-5).
+
+The server and the command line both use this. Nothing here may load the slow libraries.
+"""
+
+import logging
+import os
+import subprocess
+import sys
+import threading
+
+from offdiagonal.core.store import WORKER_LOG, NotFoundError, Run, RunEndedError, Store
+
+logger = logging.getLogger(__name__)
+
+
+def start_next(store: Store) -> None:
+    """Start a worker for the oldest waiting run, unless one is busy. Safe to call at any time."""
+    run_id = store.next_to_start()
+    if run_id is None:
+        return
+    try:
+        _start_worker(store, run_id)
+    except OSError as error:
+        logger.warning("The worker could not be started: %s", type(error).__name__)
+        try:
+            reason = f"The worker process could not be started ({type(error).__name__})"
+            store.fail_run(run_id, "INTERNAL", reason)
+        except (NotFoundError, RunEndedError):
+            pass  # someone else dealt with it
+
+
+def worker_command(run_id: str, *options: str) -> list[str]:
+    # -P: never load code from the current folder, which could hold a file such as json.py.
+    return [sys.executable, "-P", "-m", "offdiagonal.worker", run_id, *options]
+
+
+def _start_worker(store: Store, run_id: str) -> None:
+    """Start a process that outlives this one, so closing the chat app doesn't lose the work."""
+    folder = store.folder.absolute()
+    environment = {**os.environ, "OFFDIAGONAL_HOME": str(folder)}
+    with (store.run_folder(run_id) / WORKER_LOG).open("ab") as log:
+
+        def start(flags: int = 0) -> subprocess.Popen[bytes]:
+            return subprocess.Popen(  # noqa: S603 - a fixed command, and an ID from the database
+                worker_command(run_id),
+                stdin=subprocess.DEVNULL,
+                stdout=log,  # never ours, which belongs to the protocol
+                stderr=log,
+                cwd=folder,
+                env=environment,
+                start_new_session=True,  # has no effect on Windows
+                creationflags=flags,
+            )
+
+        if sys.platform == "win32":
+            # Without its own hidden console, a black window would appear.
+            flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+            try:
+                worker = start(flags | subprocess.CREATE_BREAKAWAY_FROM_JOB)
+            except PermissionError:
+                # The chat app insists that its processes end when it does. Then a run that is
+                # cut off becomes "interrupted".
+                worker = start(flags)
+        else:
+            worker = start()
+    # Someone has to wait for a process that ends, or the system keeps it listed.
+    threading.Thread(target=worker.wait, daemon=True).start()
+
+
+def describe_progress(run: Run) -> str:
+    if run.status == "queued":
+        return "The run is waiting to start."
+    return f"The run is {run.progress:.0%} done, now {run.stage}."

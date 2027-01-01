@@ -8,7 +8,15 @@ from typing import Literal
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from offdiagonal.core.store import NewerDatabaseError, NotFoundError, Run, Selection, Store
+from offdiagonal.core.store import (
+    WORKER_LOG,
+    NewerDatabaseError,
+    NotFoundError,
+    Run,
+    Selection,
+    Store,
+)
+from offdiagonal.runs import describe_progress, start_next
 
 IDS_TO_LIST = 5
 
@@ -27,7 +35,16 @@ def open_store() -> Store:
 
 
 def find_run(store: Store, run_id: str) -> Run:
+    """The run as it is now. Asking about one that isn't finished also keeps things moving.
+
+    There is no process that watches over the runs, so this is when a worker that died is noticed
+    and when a run that was waiting behind it is started.
+    """
     try:
+        run = store.get_run(run_id)
+        if run.status not in ("queued", "running"):
+            return run
+        start_next(store)
         return store.get_run(run_id)
     except NotFoundError:
         pass
@@ -52,14 +69,14 @@ def find_ready_run(store: Store, run_id: str) -> Run:
         return run
     if run.status in ("queued", "running"):
         raise tool_error("RUN_NOT_READY", f"{describe_progress(run)} Call get_run to check again.")
-    reason = run.error_message or f"It was {run.status}"
-    raise tool_error("RUN_FAILED", f"{reason}. Ask the user to create the run again.")
+    raise tool_error("RUN_FAILED", describe_failure(store, run))
 
 
-def describe_progress(run: Run) -> str:
-    if run.status == "queued":
-        return "The run is waiting to start."
-    return f"The run is {run.progress:.0%} done, now {run.stage}."
+def describe_failure(store: Store, run: Run) -> str:
+    text = f"The run {run.status}. " if run.status == "failed" else f"The run was {run.status}. "
+    text += (run.error_message or "No reason was recorded").rstrip(".") + "."
+    log = store.run_folder(run.run_id) / WORKER_LOG
+    return f"{text} The user can find details in {log}." if log.exists() else text
 
 
 def find_selection(store: Store, run_id: str, selection_id: str) -> Selection:

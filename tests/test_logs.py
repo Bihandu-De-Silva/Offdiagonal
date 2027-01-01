@@ -30,7 +30,9 @@ def test_a_logged_crash_shows_the_place_but_no_message_or_path(
     finally:
         root.handlers[:], root.level = before
     logged = capfd.readouterr().err
-    assert logged.strip() == f"ERROR test: It broke\n{described}"
+    first, rest = logged.strip().split("\n", 1)
+    assert first.endswith("ERROR test: It broke")
+    assert rest == described
     assert "ValueError" in described
     assert "FileNotFoundError" in described
     assert " in crash" in described

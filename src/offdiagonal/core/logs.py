@@ -7,7 +7,10 @@ program is installed, which often includes the user's name. The place in the cod
 import logging
 import sys
 import traceback
+import warnings
+from pathlib import Path
 from types import TracebackType
+from typing import TextIO
 
 
 def describe_crash(error: BaseException) -> str:
@@ -36,5 +39,19 @@ class _Formatter(logging.Formatter):
 def log_to_stderr() -> None:
     """Send warnings and errors to stderr. The MCP library logs each refusal in full at INFO."""
     handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(_Formatter("%(levelname)s %(name)s: %(message)s"))
+    handler.setFormatter(_Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     logging.basicConfig(level=logging.WARNING, handlers=[handler], force=True)
+    warnings.showwarning = _log_warning
+
+
+def _log_warning(
+    message: Warning | str,
+    category: type[Warning],
+    filename: str,
+    lineno: int,
+    file: TextIO | None = None,
+    line: str | None = None,
+) -> None:
+    """Python prints the full path of the code that gave the warning."""
+    place = f"{Path(filename).name}:{lineno}"
+    logging.getLogger("warnings").warning("%s at %s", category.__name__, place)
