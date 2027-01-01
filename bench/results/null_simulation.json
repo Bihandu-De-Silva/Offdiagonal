@@ -1,0 +1,24 @@
+{
+  "datasets": 10000,
+  "seed": 0,
+  "rows_per_dataset": 2000,
+  "error_rate": 0.13,
+  "parts_of_the_map": 25,
+  "significant_below": 0.05,
+  "same_rows": {
+    "false_alarms": 6014,
+    "share": 0.6014,
+    "interval_95": [
+      0.5918,
+      0.611
+    ]
+  },
+  "held_out_rows": {
+    "false_alarms": 346,
+    "share": 0.0346,
+    "interval_95": [
+      0.0312,
+      0.0384
+    ]
+  }
+}

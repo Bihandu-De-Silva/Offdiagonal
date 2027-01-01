@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 230" role="img" font-family="system-ui, sans-serif" font-size="14" fill="#666666">
+<title>False alarms when there is no pattern to find</title>
+<rect width="640" height="230" fill="#ffffff"/>
+<text x="20" y="32" font-size="16" font-weight="600" fill="#191919">False alarms when there is no pattern to find</text>
+<text x="20" y="54">Share of 10,000 random datasets where the worst-looking part tests as significant</text>
+<path d="M170 82V182" stroke="#e5e5e5"/>
+<text x="170" y="202" text-anchor="middle">0%</text>
+<path d="M270 82V182" stroke="#e5e5e5"/>
+<text x="270" y="202" text-anchor="middle">20%</text>
+<path d="M370 82V182" stroke="#e5e5e5"/>
+<text x="370" y="202" text-anchor="middle">40%</text>
+<path d="M470 82V182" stroke="#e5e5e5"/>
+<text x="470" y="202" text-anchor="middle">60%</text>
+<path d="M570 82V182" stroke="#e5e5e5"/>
+<text x="570" y="202" text-anchor="middle">80%</text>
+<text x="158" y="113" text-anchor="end">Same rows</text>
+<path d="M170 96H466.7q4 0 4 4v16q0 4 -4 4H170z" fill="#257de0"/>
+<text x="478.7" y="113" fill="#191919">60.1%</text>
+<text x="158" y="161" text-anchor="end">Held-out rows</text>
+<path d="M170 144H183.3q4 0 4 4v16q0 4 -4 4H170z" fill="#257de0"/>
+<text x="203" y="161" fill="#191919">3.5%</text>
+<path d="M195 82V182" stroke="#666666" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="195" y="76" text-anchor="middle">allowed: 5%</text>
+</svg>
