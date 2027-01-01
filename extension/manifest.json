@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "offdiagonal",
   "display_name": "Offdiagonal",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Circle your text classifier's mistakes on a map. Claude sees what you circled and tests why they happen.",
   "long_description": "Find out *why* a text classifier gets things wrong. Offdiagonal shows a map of its errors in the chat. Draw around a group that looks suspicious, ask what it has in common, and test the explanation on rows that were held back.\n\n**To try it,** ask: *Load the demo data and open its error map.*\n\n**The first start** downloads about 200 MB and can take a few minutes. If the extension is shown as failed after that, turn it off and on again.\n\n**Your data:** the analysis runs on your computer, but the rows Claude reads are sent to Anthropic as part of the chat. The example rows can be turned off below.\n\nNeeds Windows on an Intel or AMD processor, or a Mac with an Apple processor.",
   "author": {

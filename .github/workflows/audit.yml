@@ -42,7 +42,11 @@ jobs:
       - run: >-
           uv export --locked --no-emit-project --format requirements-txt
           | sed -E 's/ ; .*(\\)$/ \1/' > requirements.txt
-      - run: uvx pip-audit==2.10.1 --requirement requirements.txt --disable-pip --require-hashes
+      # Left out: a crash in Pillow's ImageMath, which has no fix yet (checked on 2027-01-01). We don't
+      # use ImageMath, and don't open TIFF files, which the attack needs. Remove it after the fix.
+      - run: >-
+          uvx pip-audit==2.10.1 --requirement requirements.txt --disable-pip --require-hashes
+          --ignore-vuln CVE-2026-137940
 
   view:
     name: View packages

@@ -12,7 +12,7 @@ import type { Region, Saved } from "./selection";
 import type { Thumbnails } from "./thumbnails";
 
 const app = new App(
-  { name: "offdiagonal-map", version: "1.0.0" },
+  { name: "offdiagonal-map", version: "1.1.0" },
   { availableDisplayModes: ["inline", "fullscreen"] },
 );
 

@@ -2,6 +2,31 @@
 
 Versions follow [semantic versioning](https://semver.org/). From 1.0 on, a change that breaks how you use Offdiagonal gets a new major version.
 
+## 1.1.0 (not released yet)
+
+Two versions of a model side by side, and classifiers of images.
+
+### Added
+
+- Compare two versions of a model: `compare_with` in `load_predictions`, the tool `compare_models`, and "change" as a colour on the map.
+- `demo v2`, a newer model for the demo data with one thing fixed and one broken.
+- Image classifiers: a column `image`, rules about brightness, sharpness and size, and small images beside the map.
+- Texts can be grouped by meaning with a small language model. This is optional: see "Grouping by meaning" in the README. The default stays as it was, because the models found no more patterns in the benchmark.
+- Chat apps that support MCP tasks can wait for `load_predictions` by themselves, and cancel it. All others work as before.
+- `offdiagonal serve-demo` serves the made-up tickets on the web, for a public demo. It can't open files, keeps visitors apart, and deletes everything after two hours.
+
+### Changed
+
+- The demo run is built again, because a run belongs to the version that made it.
+
+### Fixed
+
+- Loading a file with 10,000 rows or more failed on Windows.
+
+### Known limits
+
+- Images were only tried with made-up pictures. Nearly identical ones, such as frames of a video, can land in both halves.
+
 ## 1.0.0 (not released yet)
 
 Evidence, speed, safety and accessibility, and an installer.

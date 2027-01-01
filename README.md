@@ -14,7 +14,7 @@ Offdiagonal finds out *why* a text classifier gets things wrong, inside a chat w
 
 It runs on your computer as a [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server. [Install it](#install), or read [why the test matters](#why-the-held-out-test-matters) and [how often it finds real patterns](#how-well-are-real-patterns-found).
 
-> **Version 1.0 is being released.** If the download below isn't there yet, [build it from the source](#other-ways-to-install).
+> **Version 1.1 is being released.** If the download below isn't there yet, [build it from the source](#other-ways-to-install).
 
 ## The problem
 
@@ -107,15 +107,33 @@ Loading the same file again brings back the same run.
 
 The [walkthrough](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/docs/walkthrough.md) does all of this with a real public dataset. Three ideas about a banking classifier are tested there, and one of them doesn't hold up.
 
+**Compare two versions of a model.** Ask: "Load new.csv as the newer version of this run, and tell me what changed." Both files need the same rows. The agent then says which failure modes got better or worse, judged on held-out rows, and the map can show what was fixed and what broke. To try it without files: "Load the demo, then load `demo v2` as its newer version, and compare them."
+
+**Images.** A file can have a column `image` with the path of each picture instead of `text`. The pictures must be in a folder you allowed. The map puts pictures together that look alike in colour and layout; it doesn't know what they show. Rules can use size, brightness, contrast, saturation and sharpness. So far this was only tried with made-up pictures.
+
 These settings go into `"env"` as well. The extension has only the folders and whether the agent may read example rows.
 
 | Setting | Meaning | Default |
 |---|---|---|
 | `OFFDIAGONAL_ROOTS` | Folders the server may open files in | none, so only the demo loads |
-| `OFFDIAGONAL_SHARE_TEXT` | `false` keeps example rows from the agent | `true` |
+| `OFFDIAGONAL_SHARE_TEXT` | `false` keeps example rows and images from the agent | `true` |
 | `OFFDIAGONAL_MAX_ROWS` | Most rows in a file | 50,000 |
+| `OFFDIAGONAL_MAX_IMAGES` | Most images in a file | 10,000 |
 | `OFFDIAGONAL_MAX_MB` | Largest file, in MB | 200 |
 | `OFFDIAGONAL_WORKER_TIMEOUT` | Minutes a run may take | 15 |
+| `OFFDIAGONAL_EMBEDDER` | How texts are grouped: `tfidf`, `blink-8M` or `blink-multilingual-64M` | `tfidf` |
+
+### Grouping by meaning
+
+The map puts texts with similar wording together. If people say the same thing in very different words, a small language model can group them a little better. It is optional, needs one download, and doesn't work with the desktop extension:
+
+```
+uvx --from "offdiagonal[semantic]" offdiagonal get-model blink-8M
+```
+
+From the source, it is `uv run offdiagonal get-model blink-8M`. Then change the app's settings to `"args": ["--from", "offdiagonal[semantic]", "offdiagonal", "serve"]`, add `"OFFDIAGONAL_EMBEDDER": "blink-8M"` to `"env"`, and load your file again. `blink-8M` is for English (32 MB), `blink-multilingual-64M` for more than 100 languages (268 MB). If the download stops at a firewall, set `HF_HUB_DISABLE_XET=1` and try again.
+
+Don't expect much. On requests written by people, `blink-8M` gave 70% of the topics a cluster of their own, against 65% by wording. In our benchmark it found no more patterns. That is why it isn't the default.
 
 ## If something doesn't work
 
@@ -248,6 +266,7 @@ Read this before you load sensitive text.
 What limits this:
 
 - The agent gets at most 20 example rows per question, 8 unless it asks for more, each cut to 300 characters.
+- Small copies of example images go to the model's provider too, at most 20 per question. They hold no camera notes, but they show what the picture shows.
 - Setting `OFFDIAGONAL_SHARE_TEXT` to `false` holds back the example rows, also in reports. The agent still sees numbers, labels and the names of the clusters, which are made of words from your texts.
 - The server only opens files in folders you have allowed. It looks up where a link really leads first.
 - Its logs hold no text from your data and no full paths.
@@ -261,7 +280,7 @@ Two risks remain. The working copy of the data on your disk is not encrypted. An
 
 ## Scope
 
-Version 1.0 is for **single-label text classification**, with predictions in CSV, JSONL or Parquet files of up to 50,000 rows. It won't train models, edit your dataset or relabel anything.
+Version 1.1 is for **single-label classification of texts or images**, with predictions in CSV, JSONL or Parquet files of up to 50,000 rows. It won't train models, edit your dataset or relabel anything.
 
 ## Roadmap
 
@@ -272,6 +291,8 @@ Version 1.0 is for **single-label text classification**, with predictions in CSV
 | v0.2 | Your own files, and explanations tested on held-out rows | Built, not released |
 | v0.3 | Saved failure modes, a report you can share, and use without the map | Built, not released |
 | v1.0 | Benchmarks, accessibility, a security review and an extension that installs without a terminal | Built, not released |
+| v1.1 | Comparing two versions of a model, image classifiers, optional grouping by meaning, and MCP tasks | Built, not released |
+| Public demo | Trying it without installing anything | The code is ready, see [docs/hosting.md](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/docs/hosting.md). It isn't online |
 
 Progress is tracked in the [issues](https://github.com/Bihandu-De-Silva/offdiagonal/issues).
 
@@ -285,7 +306,7 @@ Each part of this exists somewhere already:
 - [Janus](https://arxiv.org/abs/2606.09046) is a research method that checks error patterns of language models on held-out data.
 - [Domino](https://arxiv.org/abs/2203.14960) is a research method that finds groups of errors automatically.
 
-So lassos, embedding maps, selections an agent can see and held-out checks are not new. Offdiagonal is about joining them for text classifiers: what you circle becomes a rule, the rule is tested on rows neither you nor the agent has seen, and every attempt is counted. The test is the main point. No tool was found that does all of this, but the search was not exhaustive.
+So lassos, embedding maps, selections an agent can see and held-out checks are not new. Offdiagonal is about joining them for classifiers, mainly of text: what you circle becomes a rule, the rule is tested on rows neither you nor the agent has seen, and every attempt is counted. The test is the main point. No tool was found that does all of this, but the search was not exhaustive.
 
 ## Development
 
@@ -327,6 +348,7 @@ The same checks run on every pull request, with Python on both Linux and Windows
 | `bench/` | The false-alarm, recovery and speed measurements, and their results |
 | `view/e2e/` | Browser tests, and the messages the view and the server agree on |
 | `extension/` | The desktop extension. `uv run python extension/build.py` packs it into `dist/` |
+| `deploy/` | The container image of the public demo |
 | `examples/` | Makes the file for the walkthrough |
 | `tests/` | Python tests |
 

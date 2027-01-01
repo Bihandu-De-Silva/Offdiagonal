@@ -31,7 +31,7 @@ What counts as untrusted: everything in the file you load, and everything the ag
 
 ### T1. Prompt injection through data
 
-Rows come back only in a field called `untrusted_rows`, cut to 300 characters, on one line and without invisible characters, which could hide orders from you. The one exception is the report, which holds a few example rows and says that they are data. The server's instructions and the skill tell the agent never to follow text from the data. What remains is described above.
+Rows come back only in a field called `untrusted_rows`, cut to 300 characters, on one line and without invisible characters, which could hide orders from you. The one exception is the report, which holds a few example rows and says that they are data. The server's instructions and the skill tell the agent never to follow text from the data. Words inside an image reach the agent as part of the picture and can't be filtered. The answer says that they are data. What remains is described above.
 
 - [`test_a_hostile_file_reaches_the_agent_only_as_visible_data`](tests/test_security.py)
 - [`test_invisible_characters_are_removed_or_written_out`](tests/test_security.py)
@@ -40,12 +40,14 @@ Rows come back only in a field called `untrusted_rows`, cut to 300 characters, o
 
 ### T2. Reading files it shouldn't
 
-Only `.csv`, `.jsonl` and `.parquet` files in the folders of `OFFDIAGONAL_ROOTS`, or in those picked in the settings of the desktop extension, can be opened. Links are followed before the check. Without that setting, only the demo data loads. Someone who can already change files in an allowed folder could swap a file for a link between the check and the reading, but that person has access to your computer anyway.
+Only `.csv`, `.jsonl` and `.parquet` files in the folders of `OFFDIAGONAL_ROOTS`, or in those picked in the settings of the desktop extension, can be opened. Links are followed before the check. Without that setting, only the demo data loads. The images named in a file are checked like the file itself. Someone who can already change files in an allowed folder could swap a file for a link between the check and the reading, but that person has access to your computer anyway.
 
 - [`test_a_relative_path_cannot_leave_the_folder`](tests/test_folders.py)
 - [`test_links_are_followed_before_the_check`](tests/test_folders.py)
 - [`test_a_junction_out_of_the_folder_is_followed`](tests/test_folders.py) (Windows only)
 - [`test_saved_runs_cannot_be_loaded_as_files`](tests/test_folders.py)
+- [`test_an_image_is_found_only_inside_the_allowed_folders`](tests/test_images.py)
+- [`test_a_pipe_does_not_stop_the_work`](tests/test_images.py)
 
 ### T3. Script injection in the map
 
@@ -66,21 +68,29 @@ A rule is a small JSON structure with a fixed list of operators. It is compared 
 
 ### T5. Using up memory or processor time
 
-The size of the file, its rows, its columns and the length of one row are limited, and checked before the slow work starts. That work runs in a process of its own, with a time limit.
+The size of the file, its rows, its columns and the length of one row are limited, and checked before the slow work starts. Images are limited in number, bytes and pixels, and the pixels are checked before decoding. That work runs in a process of its own, with a time limit.
 
 - [`test_a_giant_row_is_refused_before_it_is_taken_apart`](tests/test_security.py)
 - [`test_a_cell_of_5_mb_is_cut`](tests/test_security.py)
 - [`test_the_size_limit_applies_before_reading`](tests/test_loading.py)
 - [`test_a_parquet_file_that_unpacks_to_far_more_is_refused`](tests/test_loading.py)
+- [`test_a_file_that_is_too_large_is_refused`](tests/test_images.py)
 
 What remains: there is no limit on the memory of the worker process. A Parquet file states its own unpacked size, and one that lies about it could fill the memory until the system stops the worker.
 
 ### T6. Unsafe file formats
 
-Nothing is ever loaded with pickle, which can run code. NumPy is told to refuse it.
+Nothing is ever loaded with pickle, which can run code. NumPy is told to refuse it. Only the worker process decodes images. The rest of the server and the view see new, small copies.
 
 - [`test_a_pickled_object_is_never_run`](tests/test_security.py)
 - [`test_the_code_loads_no_pickle_runs_no_text_and_opens_no_connection`](tests/test_security.py)
+- [`test_nothing_hidden_in_the_file_reaches_the_small_copy`](tests/test_images.py)
+- [`test_random_damage_never_causes_another_kind_of_error`](tests/test_images.py)
+
+The optional language models are downloaded only by `offdiagonal get-model`, from huggingface.co, at a fixed version. They are stored as numbers (safetensors), not as code, and every file is compared with a checksum before each use. Nothing of yours is sent.
+
+- [`test_changed_or_missing_files_are_never_used`](tests/test_models.py)
+- [`test_only_embedding_reads_a_model_and_only_get_model_can_download_one`](tests/test_architecture.py)
 
 ### T7. A website that reaches the local server
 
@@ -113,6 +123,8 @@ A cell that starts with `=` can do harm in a spreadsheet. Reports are Markdown, 
 The exact version and checksum of every package is locked. The `Audit` workflow compares them with lists of known vulnerabilities, every week and when they change. Dependabot proposes updates, and waits a week before it suggests a new version. In the workflows, packages of the view can't run scripts when they are installed, and actions are pinned to a commit. Releases are published without a stored password.
 
 - [`test_every_action_is_pinned_and_every_kind_of_dependency_is_watched`](tests/test_security.py)
+
+One known problem is left out of that comparison: CVE-2026-137940, a crash in a part of Pillow called ImageMath, which had no fix on 1 January 2027. Offdiagonal doesn't use that part, and doesn't open the TIFF files that the attack needs.
 
 What remains: these lists only know what somebody has found. Installing with `pip` or `uvx` picks the newest versions that fit and doesn't use the lock file. The desktop extension does use it. The extension file isn't signed, so download it only from this repository's releases.
 
