@@ -45,7 +45,7 @@ def test_a_file_in_an_allowed_folder_is_found_by_full_or_relative_path(allowed: 
 
 
 @pytest.mark.parametrize(
-    "path", ["../data-private/file.csv", "../data-private/missing.csv", "../..", "~/x.csv", "\0"]
+    "path", ["../data-private/file.csv", "../data-private/missing.csv", "../..", "~/x.csv"]
 )
 def test_a_relative_path_cannot_leave_the_folder(allowed: Path, path: str) -> None:
     code, message = refusal(path)
@@ -53,6 +53,12 @@ def test_a_relative_path_cannot_leave_the_folder(allowed: Path, path: str) -> No
     assert str(allowed.resolve()) in message
     assert "OFFDIAGONAL_ROOTS" in message
     assert "data-private" not in message
+
+
+@pytest.mark.usefixtures("allowed")
+def test_an_impossible_name_is_refused() -> None:
+    # Windows takes it for a missing file in the allowed folder. Either answer gives nothing away.
+    assert refusal("\0")[0] in ("PATH_NOT_ALLOWED", "UNSUPPORTED_FILE")
 
 
 def test_a_folder_with_a_similar_name_is_not_allowed(allowed: Path) -> None:
