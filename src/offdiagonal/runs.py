@@ -35,6 +35,10 @@ def run_config(seed: int = 0, compare_with: str | None = None) -> JsonObject:
     return {**config, "compare_with": compare_with} if compare_with else config
 
 
+def is_image_run(run: Run) -> bool:
+    return "image" in run.config.get("columns", {})
+
+
 def start_next(store: Store) -> None:
     """Start a worker for the oldest waiting run, unless one is busy. Safe to call at any time."""
     run_id = store.next_to_start()

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { contexts, drag, drawLasso, saves, view } from "./actions";
 import contract from "./contract.json" with { type: "json" };
+import { IMAGES, jpegs } from "./images";
 import { openInHost, RUN, toolError, toolResult, type Options } from "./host";
 
 const never = () => new Promise<never>(() => undefined);
@@ -45,6 +46,11 @@ test.describe("each state", () => {
   shows("proposal", "selected", { state: () => toolResult(contract.get_map_state) });
   shows("compared", "ready", {
     points: () => toolResult({ ...contract.get_map_points, was_error: [1, 0, 1, 0, 0] }),
+  });
+  shows("images", "selected", IMAGES, async (page) => {
+    await drawLasso(page);
+    await expect(view(page).getByText("cat → dog").last()).toBeVisible();
+    await expect(view(page).getByText("The agent will see this")).toBeVisible();
   });
   shows("error", "error", {
     points: () => toolError("RUN_FAILED: The run failed. The disk is full."),
@@ -160,4 +166,43 @@ test("a run that is deleted while its map is open says so", async ({ page }) => 
   deleted = true;
   await expect(view(page).getByText("This run no longer exists.")).toBeVisible({ timeout: 10_000 });
   await expect(view(page).getByRole("button", { name: "Try again" })).toBeHidden();
+});
+
+test("the images of a selection are painted, and go away with it", async ({ page }) => {
+  await openInHost(page, IMAGES);
+  await drawLasso(page);
+  const pictures = view(page).locator("#thumbnails canvas");
+  await expect(pictures).toHaveCount(6);
+  // The middle of the first one is orange, so it was really decoded, under the strictest policy.
+  const [red = 0, , blue = 255] = await pictures.first().evaluate((canvas) => {
+    const context = (canvas as HTMLCanvasElement).getContext("2d");
+    return [...(context?.getImageData(48, 36, 1, 1).data ?? [])];
+  });
+  expect(red - blue).toBeGreaterThan(100);
+  await view(page).getByRole("button", { name: "Clear" }).click();
+  await expect(view(page).locator("#thumbnails")).toBeHidden();
+});
+
+test("a map of texts never asks for images, and a damaged image is left out", async ({ page }) => {
+  const sent = await openInHost(page);
+  await drawLasso(page);
+  await expect(view(page).getByText("The agent will see this")).toBeVisible();
+  expect(sent.filter(({ params }) => params.name === "get_thumbnails")).toEqual([]);
+  await page.close();
+  page = await page.context().newPage();
+  const broken = { jpeg: "bm90IGEganBlZw==", y_true: "<b>cat</b>", y_pred: "dog", is_error: true };
+  await openInHost(page, {
+    ...IMAGES,
+    thumbnails: () => toolResult({ images: [broken, { ...broken, jpeg: jpegs[0] }], note: "" }),
+  });
+  await drawLasso(page);
+  await expect(view(page).locator("#thumbnails figure")).toHaveCount(1);
+  await expect(view(page).getByText("<b>cat</b> → dog")).toBeVisible();
+});
+
+test("why there are no images is said", async ({ page }) => {
+  const note = "Images are not shown, because sharing rows is turned off.";
+  await openInHost(page, { ...IMAGES, thumbnails: () => toolResult({ images: [], note }) });
+  await drawLasso(page);
+  await expect(view(page).getByText(note)).toBeVisible();
 });

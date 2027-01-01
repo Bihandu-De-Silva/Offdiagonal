@@ -9,6 +9,7 @@ import type { Mode } from "./modes";
 import type { Page } from "./points";
 import type { Stamp } from "./newest";
 import type { Region, Saved } from "./selection";
+import type { Thumbnails } from "./thumbnails";
 
 const app = new App(
   { name: "offdiagonal-map", version: "1.0.0" },
@@ -87,6 +88,12 @@ export async function fetchPage(runId: string, cursor: number): Promise<Page> {
 
 export async function saveSelection(runId: string, region: Region): Promise<Saved> {
   return (await callTool("save_selection", { run_id: runId, region })) as Saved;
+}
+
+/** Small copies of some images in a selection. Only for a run of images. */
+export async function fetchThumbnails(runId: string, selectionId: string): Promise<Thumbnails> {
+  const input = { run_id: runId, selection_id: selectionId };
+  return (await callTool("get_thumbnails", input)) as Thumbnails;
 }
 
 /** What is stored about the run now. The selection is the newest one, or null. */

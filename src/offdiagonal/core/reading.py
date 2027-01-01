@@ -60,6 +60,7 @@ def unsupported(message: str) -> LoadError:
 class Limits:
     max_mb: int = 200
     max_rows: int = 50_000
+    max_images: int = 10_000
 
     @property
     def max_bytes(self) -> int:
@@ -70,6 +71,7 @@ class Limits:
         return cls(
             max_mb=whole_number_setting("OFFDIAGONAL_MAX_MB", cls.max_mb),
             max_rows=whole_number_setting("OFFDIAGONAL_MAX_ROWS", cls.max_rows),
+            max_images=whole_number_setting("OFFDIAGONAL_MAX_IMAGES", cls.max_images),
         )
 
     def check_rows(self, n_rows: int) -> None:

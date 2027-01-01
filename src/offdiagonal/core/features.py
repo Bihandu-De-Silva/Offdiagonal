@@ -56,18 +56,33 @@ DERIVED: dict[str, tuple[Kind, Callable[[str], float]]] = {
 }
 
 
+# Of an image, worked out once by core/images.py and stored in rows.parquet, because the images
+# themselves are not kept.
+IMAGE_FIELDS = (
+    *("image.width", "image.height", "image.aspect_ratio", "image.brightness", "image.contrast"),
+    *("image.saturation", "image.sharpness", "image.is_grey"),
+)
+
+
+def item_names(rows: Rows) -> Sequence[str]:
+    """What to call each row where it is shown: its text, or the name of its image."""
+    return rows["text"] if "text" in rows else rows["image"]
+
+
 def field_kinds(rows: Rows) -> dict[str, Kind]:
     """Every field that these rows have, and what kind of values it holds.
 
     `rows` holds the columns of the run. Those that only the map needs, such as the cluster, are
     not fields.
     """
-    kinds: dict[str, Kind] = {"text": "text", "y_true": "category", "y_pred": "category"}
-    kinds |= {name: kind for name, (kind, _) in DERIVED.items()}
+    kinds: dict[str, Kind] = {"text": "text"} if "text" in rows else {}
+    kinds |= {"y_true": "category", "y_pred": "category"}
+    if "text" in rows:
+        kinds |= {name: kind for name, (kind, _) in DERIVED.items()}
     if "confidence" in rows:
         kinds["confidence"] = "number"
     for name, values in rows.items():
-        if name.startswith("meta."):
+        if name.startswith("meta.") or name in IMAGE_FIELDS:
             kinds[name] = _kind_of(values)
     return kinds
 

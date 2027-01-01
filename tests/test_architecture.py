@@ -45,7 +45,8 @@ def test_core_never_imports_mcp() -> None:
 def test_starting_the_server_does_not_load_the_slow_libraries() -> None:
     script = (
         "import sys, offdiagonal.server.app, offdiagonal.demo, offdiagonal.worker;"
-        "assert not {'umap', 'numba', 'sklearn', 'model2vec', 'huggingface_hub'} & set(sys.modules)"
+        "slow = {'umap', 'numba', 'sklearn', 'PIL', 'model2vec', 'huggingface_hub'};"
+        "assert not slow & set(sys.modules)"
     )
     subprocess.run([sys.executable, "-c", script], check=True, timeout=60)  # noqa: S603
 
@@ -86,3 +87,16 @@ def test_only_embedding_reads_a_model_and_only_get_model_can_download_one() -> N
     users = [name for name, text in sources.items() if "import MODELS, SETTING, download" in text]
     assert users == ["cli.py"]
     assert [name for name, text in sources.items() if "download(name)" in text] == ["cli.py"]
+
+
+def test_only_the_worker_can_reach_the_image_decoders() -> None:
+    """They read files from outside, so they stay out of the server's own process."""
+    sources = {
+        path.relative_to(PACKAGE).as_posix(): path.read_text("utf-8")
+        for path in PACKAGE.rglob("*.py")
+    }
+    assert [name for name, text in sources.items() if "PIL" in imported_modules(text)] == [
+        "core/images.py"
+    ]
+    users = [name for name, text in sources.items() if "offdiagonal.core.images" in text]
+    assert users == ["worker.py"]

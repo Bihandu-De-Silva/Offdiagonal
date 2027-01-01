@@ -8,6 +8,7 @@ const COLOURS = { surface: "white", neutral: "grey", ink: "black", groups: ["blu
 
 // An error with true label 0, an error with true label 1, and a correct row.
 const POINTS: Points = {
+  kind: "text",
   x: [1000, 2000, 3000],
   y: [1000, 2000, 3000],
   error: [1, 1, 0],

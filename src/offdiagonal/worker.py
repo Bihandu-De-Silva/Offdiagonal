@@ -18,16 +18,16 @@ import sys
 import threading
 import time
 from collections.abc import Iterable, Sequence
-from contextlib import suppress
 from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 
 from offdiagonal.core.compare import PAIRS, pair_rows
 from offdiagonal.core.loading import load_predictions, quote
 from offdiagonal.core.logs import describe_crash, log_to_stderr
-from offdiagonal.core.reading import LoadError
-from offdiagonal.core.split import inherit_split, normalise, split_rows
+from offdiagonal.core.reading import Limits, LoadError, unsupported
+from offdiagonal.core.split import inherit_split, item_keys, normalise, split_rows
 from offdiagonal.core.store import (
     NotFoundError,
     Run,
@@ -36,6 +36,7 @@ from offdiagonal.core.store import (
     Store,
     is_disk_full,
 )
+from offdiagonal.core.thumbs import save_thumbs
 from offdiagonal.runs import start_next, time_limit, worker_command
 
 HEARTBEAT_SECONDS = 5.0
@@ -174,8 +175,12 @@ def _explain(error: Exception) -> tuple[str, str]:
 
 def _process(store: Store, run_id: str) -> Run:
     # Slow to import, so only here: the watcher and the server load this module too.
-    from offdiagonal.core.cluster import UNCLUSTERED, cluster_rows, name_clusters
-    from offdiagonal.core.embed import embed
+    from offdiagonal.core.cluster import (
+        UNCLUSTERED,
+        cluster_rows,
+        name_clusters,
+        name_clusters_by_label,
+    )
     from offdiagonal.core.models import TFIDF
     from offdiagonal.core.project import MAP_MAX, project
 
@@ -191,47 +196,100 @@ def _process(store: Store, run_id: str) -> Run:
         begin("reading the file", 0.0)
         loaded = load_predictions(file, config["columns"])
         rows, warnings = loaded.rows, loaded.warnings
-        with suppress(OSError):  # on Windows, a virus scanner may have it open
-            file.unlink()
     else:
         rows = store.load_rows(run_id)
 
+    blocks: Sequence[NDArray[np.float32]] = ()
+    if "image" in rows:
+        begin("reading the images", 0.01)
+        rows, blocks, notes = _read_images(store, run_id, rows)
+        warnings = [*warnings, *notes]
+    store.forget_sources(run_id)
+
     begin("splitting", 0.05)
-    texts: list[str] = rows["text"]
+    keys = item_keys(rows)
     is_error = np.array(rows["y_true"]) != np.array(rows["y_pred"])
     if older := config.get("compare_with"):
         old_rows, old_split = _load_older(store, older)
         pairs, notes = pair_rows(rows, old_rows)
         warnings = [*warnings, *notes]
         store.save_arrays(run_id, PAIRS, {"old_row": pairs.old_row, "was_error": pairs.was_error})
-        confirm = inherit_split(texts, is_error, seed, old_rows["text"], old_split.confirm)
+        confirm = inherit_split(keys, is_error, seed, item_keys(old_rows), old_split.confirm)
     else:
-        confirm = split_rows(texts, is_error, seed)
+        confirm = split_rows(keys, is_error, seed)
     store.save_split(run_id, Split(seed, confirm))
     if warnings:
         labels = np.array([rows["y_true"], rows["y_pred"]])
         held_out = set(labels.ravel().tolist()) - set(labels[:, ~confirm].ravel().tolist())
         store.save_warnings(run_id, _hide(held_out, warnings))
 
-    if len({normalise(text) for text in texts}) < 2:
+    if len({normalise(key) for key in keys}) < 2:
         # Identical texts have no similarities to draw, so they share one spot, in no group.
-        positions = np.full((len(texts), 2), (MAP_MAX + 1) // 2, dtype=np.uint16)
-        clusters = np.full(len(texts), UNCLUSTERED, dtype=np.int32)
+        positions = np.full((len(keys), 2), (MAP_MAX + 1) // 2, dtype=np.uint16)
+        clusters = np.full(len(keys), UNCLUSTERED, dtype=np.int32)
     else:
         begin("embedding", 0.1)
-        vectors = embed(texts, seed, config.get("embedder", TFIDF))
+        vectors = _embed(rows, blocks, seed, config.get("embedder", TFIDF))
         begin("clustering", 0.2)
         clusters = cluster_rows(vectors)
         begin("drawing the map", 0.3)
         positions, _ = project(vectors, seed)
 
-    names = name_clusters(texts, clusters, confirm)
+    if "text" in rows:
+        names = name_clusters(rows["text"], clusters, confirm)
+    else:
+        names = name_clusters_by_label(rows["y_true"], clusters, confirm)
     store.save_arrays(run_id, "coords", {"xy": positions})
     rows["cluster"] = clusters.tolist()
     rows["cluster_name"] = [names.get(number) for number in rows["cluster"]]
     store.save_rows(run_id, rows)
     logger.info("Done")
-    return store.finish_run(run_id, n_rows=len(texts), n_errors=int(is_error.sum()))
+    return store.finish_run(run_id, n_rows=len(keys), n_errors=int(is_error.sum()))
+
+
+def _read_images(
+    store: Store, run_id: str, rows: dict[str, list[Any]]
+) -> tuple[dict[str, list[Any]], Sequence[NDArray[np.float32]], list[str]]:
+    """Read the images of a run. Returns only the rows that have one, with what was measured."""
+    from offdiagonal.core.images import load_images
+
+    limit = Limits.from_environment().max_images
+    if len(rows["image"]) > limit:
+        raise unsupported(
+            f"The file has more than {limit:,} images, which is the limit. Use a random sample of "
+            "the rows, or raise OFFDIAGONAL_MAX_IMAGES"
+        )
+    folder = store.image_folder(run_id)
+    if folder is None:
+        raise unsupported("It is not known where the images are. Load the file again")
+
+    def show(share: float) -> None:
+        store.set_stage(run_id, f"reading the images ({share:.0%})", 0.01 + 0.04 * share)
+
+    loaded = load_images(rows["image"], folder, show)
+    if not loaded.kept:
+        raise unsupported(f"None of the images could be used. {' '.join(loaded.warnings)}")
+    kept = {name: [values[row] for row in loaded.kept] for name, values in rows.items()}
+    if kept["y_true"] == kept["y_pred"]:
+        raise LoadError(
+            "NO_ERRORS_FOUND",
+            "All rows whose image could be read were predicted right, so there are no errors to "
+            f"look at. {' '.join(loaded.warnings)}",
+        )
+    save_thumbs(store, run_id, loaded.thumbs)
+    return {**kept, **loaded.columns}, loaded.blocks, loaded.warnings
+
+
+def _embed(
+    rows: dict[str, list[Any]], blocks: Sequence[NDArray[np.float32]], seed: int, embedder: str
+) -> NDArray[np.float32]:
+    if "text" in rows:
+        from offdiagonal.core.embed import embed
+
+        return embed(rows["text"], seed, embedder)
+    from offdiagonal.core.images import embed_images
+
+    return embed_images(blocks, seed)
 
 
 def _load_older(store: Store, run_id: str) -> tuple[dict[str, list[Any]], Split]:

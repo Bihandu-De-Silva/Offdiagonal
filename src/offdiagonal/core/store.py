@@ -36,6 +36,7 @@ START_PATIENCE = timedelta(seconds=30)  # how long a new worker may take to clai
 WORKER_LOG = "worker.log"
 REPORT = "report.md"
 SOURCE = "source"
+IMAGE_FOLDER = "image_folder.txt"
 RUN_ID = re.compile(r"run_[0-9a-f]{16}")
 
 INTERRUPTED = (
@@ -290,11 +291,13 @@ class Store:
         config: JsonObject,
         rows: Mapping[str, Sequence[Any]] | None = None,
         file: tuple[str, bytes] | None = None,
+        image_folder: Path | None = None,
     ) -> Run:
         """Add a queued run and its folder. Only the file name of the source is kept.
 
         Another process may start on the run as soon as it is listed. So pass the rows here, or
-        the type and content of a file for the worker to read: they are saved first.
+        the type and content of a file for the worker to read: they are saved first. For images,
+        `image_folder` is where the file came from. That is kept only until they have been read.
         """
         run_id = f"run_{secrets.token_hex(8)}"
         source_name = PureWindowsPath(source).name  # understands both / and \
@@ -306,6 +309,8 @@ class Store:
             if file:
                 kind, content = file
                 (folder / f"{SOURCE}.{kind}").write_bytes(content)
+            if image_folder:
+                (folder / IMAGE_FOLDER).write_text(str(image_folder), encoding="utf-8")
             with self._write() as connection:
                 row = connection.execute(
                     "INSERT INTO runs (run_id, name, source_name, source_sha256, config_json,"
@@ -451,6 +456,18 @@ class Store:
     def source_file(self, run_id: str) -> Path | None:
         """Our copy of the file the run was made from, until the worker has read it."""
         return next(self.run_folder(run_id).glob(f"{SOURCE}.*"), None)
+
+    def image_folder(self, run_id: str) -> Path | None:
+        """Where the images are, until the worker has read them."""
+        note = self.run_folder(run_id) / IMAGE_FOLDER
+        return Path(note.read_text("utf-8")) if note.exists() else None
+
+    def forget_sources(self, run_id: str) -> None:
+        """Delete our copy of the file and the note about the folder, once both are used."""
+        for path in (self.source_file(run_id), self.run_folder(run_id) / IMAGE_FOLDER):
+            with suppress(OSError):  # on Windows, a virus scanner may have it open
+                if path:
+                    path.unlink()
 
     def save_warnings(self, run_id: str, warnings: Sequence[str]) -> Run:
         return self._update_run(

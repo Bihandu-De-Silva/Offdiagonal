@@ -37,6 +37,7 @@ function manyPoints(): object {
     labels: LABELS,
     n_rows: 25_000,
     n_errors: ERRORS,
+    kind: "text",
     next_cursor: null,
     was_error: [],
   };

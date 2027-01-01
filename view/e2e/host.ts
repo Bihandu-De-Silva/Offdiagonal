@@ -39,6 +39,8 @@ export type Options = {
   started?: string;
   /** Answers save_selection. The default answers at once with the numbers in contract.json. */
   save?: () => Promise<Record<string, unknown>>;
+  /** What get_thumbnails answers. Only a map of images asks for it. */
+  thumbnails?: () => object;
   /** What get_map_state answers. The view asks again every few seconds. */
   state?: () => object;
   /** What get_run answers. The view asks once, for the names of the clusters. */
@@ -71,6 +73,7 @@ export async function openInHost(page: Page, options: Options = {}): Promise<Mes
     points = () => toolResult(contract.get_map_points),
     started = "1,000 rows, 140 errors",
     save = () => Promise.resolve(toolResult(contract.save_selection)),
+    thumbnails = () => toolResult({ images: [], note: "" }),
     state = () => toolResult({ failure_modes: [], selection: null }),
     run = () => toolResult(contract.get_run),
   } = options;
@@ -100,6 +103,7 @@ export async function openInHost(page: Page, options: Options = {}): Promise<Mes
     if (message.method !== "tools/call") return {};
     if (message.params.name === "get_map_points") return points();
     if (message.params.name === "save_selection") return save();
+    if (message.params.name === "get_thumbnails") return thumbnails();
     if (message.params.name === "confirm_failure_mode") {
       return toolResult({ ...contract.get_map_state.failure_modes[0], status: "confirmed" });
     }

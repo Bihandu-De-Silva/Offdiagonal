@@ -23,7 +23,7 @@ from offdiagonal.core.features import Rows, field_kinds, find_links
 from offdiagonal.core.reading import LoadError, count
 from offdiagonal.core.rules import fields_used, matching_rows, parse_rule
 from offdiagonal.core.selection import rows_in_region
-from offdiagonal.core.split import normalise
+from offdiagonal.core.split import item_keys, normalise
 from offdiagonal.core.store import FailureMode, LedgerTest, Run, Store
 from offdiagonal.core.summary import MAX_CLUSTER_NAME
 from offdiagonal.core.text import clean
@@ -48,8 +48,8 @@ def load_pairs(store: Store, run: Run) -> Pairs:
 def pair_rows(new: Rows, old: Rows) -> tuple[Pairs, list[str]]:
     """Find each row of the newer run in the older one, and say what could not be compared.
 
-    Two rows are the same if the text and the true label are. The ID decides between copies, and is
-    never enough by itself: without IDs in the file it is only the row's number.
+    Two rows are the same if the text or image is, and the true label. The ID decides between
+    copies, and is never enough by itself: without IDs in the file it is only the row's number.
     """
     old_keys, new_keys = _keys(old), _keys(new)
     old_ids: Mapping[Any, int] = {name: row for row, name in enumerate(old.get("id", ()))}
@@ -74,8 +74,9 @@ def pair_rows(new: Rows, old: Rows) -> tuple[Pairs, list[str]]:
         raise LoadError(
             "NOT_COMPARABLE",
             f"The two files must hold the same rows, but only {n_pairs:,} of {len(new_keys):,} "
-            f"have the same text and true label as one of the {len(old_keys):,} rows of the older "
-            "run. Run both models on the same file, or load this one without compare_with",
+            f"have the same content and true label as one of the {len(old_keys):,} rows of "
+            "the older run. Run both models on the same file, or load this one without "
+            "compare_with",
         )
     was_error = np.full(len(new_keys), NO_PAIR, dtype=np.int8)
     paired = old_row != NO_PAIR
@@ -84,7 +85,7 @@ def pair_rows(new: Rows, old: Rows) -> tuple[Pairs, list[str]]:
 
 
 def _keys(rows: Rows) -> list[tuple[str, str]]:
-    return list(zip(map(normalise, rows["text"]), rows["y_true"], strict=True))
+    return list(zip(map(normalise, item_keys(rows)), rows["y_true"], strict=True))
 
 
 def _is_error(rows: Rows) -> NDArray[np.bool_]:

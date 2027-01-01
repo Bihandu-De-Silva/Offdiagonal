@@ -5,7 +5,8 @@ confirm half. A pattern tested on the rows it was spotted in would look real far
 """
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -56,6 +57,11 @@ def inherit_split(
     for row, half in zip(new, split.tolist(), strict=True):
         halves[row] = half
     return np.array(halves, dtype=np.bool_)
+
+
+def item_keys(rows: Mapping[str, Sequence[Any]]) -> Sequence[str]:
+    """What makes two rows copies of each other: the text, or for an image what it shows."""
+    return rows["text"] if "text" in rows else rows["image_key"]
 
 
 def normalise(text: str) -> str:

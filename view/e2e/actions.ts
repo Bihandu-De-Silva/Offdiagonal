@@ -15,7 +15,7 @@ export const contexts = (sent: Message[]) =>
 
 /** Where a map position is on the page, worked out here and not with the view's own code. */
 export async function onPage(page: Page, x: number, y: number, map = 0): Promise<[number, number]> {
-  const box = await view(page, map).locator("canvas").boundingBox();
+  const box = await view(page, map).locator("#map canvas").boundingBox();
   if (!box) throw new Error("The canvas is not visible");
   const scale = (Math.min(box.width, box.height) - 2 * MARGIN) / MAP_MAX;
   return [

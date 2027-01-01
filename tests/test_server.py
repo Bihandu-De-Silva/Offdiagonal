@@ -57,6 +57,12 @@ async def answer(tool: str, **arguments: object) -> dict[str, Any]:
     return result.structured_content
 
 
+VIEW_TOOLS = (
+    *("get_map_points", "save_selection", "get_thumbnails", "get_map_state"),
+    "confirm_failure_mode",
+)
+
+
 async def test_the_host_is_told_which_tools_exist_and_who_may_see_them() -> None:
     async with Client(mcp) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
@@ -74,11 +80,12 @@ async def test_the_host_is_told_which_tools_exist_and_who_may_see_them() -> None
         "report_host",
         "get_map_points",
         "save_selection",
+        "get_thumbnails",
         "get_map_state",
         "confirm_failure_mode",
     }
     assert (tools["open_error_map"].meta or {})["ui"]["resourceUri"] == VIEW_URI
-    for name in ("get_map_points", "save_selection", "get_map_state", "confirm_failure_mode"):
+    for name in VIEW_TOOLS:
         assert (tools[name].meta or {})["ui"]["visibility"] == ["app"]
     assert all(tool.output_schema for tool in tools.values())
     assert view.mime_type == "text/html;profile=mcp-app"

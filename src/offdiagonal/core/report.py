@@ -15,7 +15,7 @@ import numpy as np
 
 from offdiagonal import __version__
 from offdiagonal.core.contrast import MIN_ROWS as MIN_ROWS_SHOWN
-from offdiagonal.core.features import Rows, field_kinds
+from offdiagonal.core.features import Rows, field_kinds, item_names
 from offdiagonal.core.hypothesis import Result, judge_ledger
 from offdiagonal.core.rules import matching_rows, parse_rule
 from offdiagonal.core.selection import rows_in_region
@@ -109,8 +109,8 @@ def _introduce(findings: Findings, n_supported: int) -> list[str]:
     lines = [
         f"# Error analysis: {plain(run.name)}",
         "",
-        f"A classifier got {n_errors:,} of {n_rows:,} texts wrong ({_percent(n_errors, n_rows)}). "
-        "This report looks for patterns in those mistakes. "
+        f"A classifier got {n_errors:,} of {n_rows:,} {_items(findings.rows)} "
+        f"wrong ({_percent(n_errors, n_rows)}). This report looks for patterns in those mistakes. "
         + (
             f"{_count(n_tests, 'idea')} {'was' if n_tests == 1 else 'were'} tested, and "
             f"{n_supported} held up."
@@ -195,6 +195,7 @@ def _describe_mode(mode: FailureMode) -> str:
 def _show_examples(findings: Findings, test: LedgerTest) -> list[str]:
     """A few errors from the explore half, always the same ones."""
     rows, idea = findings.rows, json.loads(test.rule_json)
+    names = item_names(rows)
     if "kind" in idea:
         matched = rows_in_region(idea, rows, findings.xy)
     else:
@@ -208,7 +209,7 @@ def _show_examples(findings: Findings, test: LedgerTest) -> list[str]:
     return [
         "- Examples of errors, from the explore half:",
         *(
-            f"  - “{plain(rows['text'][row], MAX_EXAMPLE)}” (true: "
+            f"  - “{plain(str(names[row]), MAX_EXAMPLE)}” (true: "
             f"{plain(rows['y_true'][row], 40)}, predicted: {plain(rows['y_pred'][row], 40)})"
             for row in order[:EXAMPLES].tolist()
         ),
@@ -221,8 +222,8 @@ def _explain_limits(findings: Findings, share_text: bool) -> list[str]:
         "",
         "- A supported idea is an association, not a cause.",
         "- An idea that is not supported may still be true. Small groups are hard to confirm.",
-        "- Every row counts as separate evidence. If texts repeat, the results look surer than "
-        "they are.",
+        f"- Every row counts as separate evidence. If {_items(findings.rows)} repeat, the results "
+        "look surer than they are.",
         "- Each further test raises the bar, so testing more ideas can change the results above.",
         "- The count of ideas covers this loaded file only. Ideas tested on another copy of the "
         "data, or outside Offdiagonal, are not in it.",
@@ -258,6 +259,10 @@ def describe_rule(rule: Mapping[str, Any]) -> str:
     values: list[Any] = value if rule["op"] == "in" else [value]
     shown = ", ".join(json.dumps(item, ensure_ascii=False) for item in values)
     return f"{rule['field']} {OPERATORS[rule['op']]} {shown}"
+
+
+def _items(rows: Rows) -> str:
+    return "texts" if "text" in rows else "images"
 
 
 def _count(number: int, noun: str) -> str:

@@ -6,6 +6,7 @@ import type { Points } from "./points";
 function points(labels: number): Points {
   const numbers = Array.from({ length: labels }, (_, label) => label);
   return {
+    kind: "text",
     x: numbers,
     y: numbers,
     error: numbers.map(() => 1),

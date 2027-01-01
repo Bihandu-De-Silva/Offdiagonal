@@ -10,6 +10,7 @@ function server(errors: number, correct: number, pageSize: number, fixed = 0) {
     const x = Array.from({ length: total }, (_, row) => row).slice(cursor, cursor + pageSize);
     const zeros = x.map(() => 0);
     return Promise.resolve({
+      kind: "text",
       x,
       y: zeros,
       error: x.map((row) => (row < errors ? 1 : 0)),

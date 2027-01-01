@@ -4,6 +4,7 @@ import {
   fetchClusters,
   fetchPage,
   fetchState,
+  fetchThumbnails,
   hostSupport,
   isLarge,
   openFullscreen,
@@ -43,6 +44,7 @@ import {
 } from "./selection";
 import { explainFailure, stateOf } from "./state";
 import "./style.css";
+import { showThumbnails } from "./thumbnails";
 import { wholeMap, zoomAt, type View } from "./transform";
 
 const PATIENCE_MS = 15_000;
@@ -57,7 +59,7 @@ function find<T extends HTMLElement>(selector: string): T {
 }
 
 const main = find("main");
-const canvas = find<HTMLCanvasElement>("canvas");
+const canvas = find<HTMLCanvasElement>("#map canvas");
 const numbers = find("#numbers");
 const outcome = find("#outcome");
 const counts = find("#counts");
@@ -70,6 +72,7 @@ const retryButton = find<HTMLButtonElement>("#retry");
 const legend = find("#legend");
 const modesSection = find("#modes");
 const clustersSection = find("#clusters");
+const thumbnails = find("#thumbnails");
 const map = find("#map");
 
 let runId: string | undefined;
@@ -220,6 +223,9 @@ async function load(run: string): Promise<void> {
     colourBy.value = "change"; // that is what the user opened this map for
   }
   find("#correct-label").textContent = describeCorrect(points);
+  if (points.kind === "image") {
+    canvas.setAttribute("aria-label", "Map of the rows. Images that look alike sit close together.");
+  }
   find("#key").hidden = false;
   const memory = recall(savedMemory(), run);
   if (memory) {
@@ -335,6 +341,7 @@ function select(marks: Marks | undefined): void {
   saved = undefined;
   counting = marks !== undefined;
   saving.forget();
+  thumbnails.hidden = true;
   showMessage(counts, marks ? "Counting…" : HINT);
   clearButton.disabled = !marks;
   askButton.hidden = true;
@@ -348,6 +355,13 @@ function showSaved(answer: Saved, all: Points): void {
   showMessage(counts, ...describeSaved(saved, all));
   askButton.hidden = !hostSupport().messages;
   updateState();
+  if (all.kind === "image" && runId) void listThumbnails(runId, answer);
+}
+
+/** They only help, so without them everything else goes on. */
+async function listThumbnails(run: string, answer: Saved): Promise<void> {
+  const images = await fetchThumbnails(run, answer.selection_id).catch(() => undefined);
+  if (images) await showThumbnails(thumbnails, images, () => saved === answer);
 }
 
 const HINT = "Draw around some points, click one to select its cluster, or choose a cluster in the list.";

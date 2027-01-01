@@ -33,8 +33,12 @@ from offdiagonal.core.split import normalise
 from offdiagonal.core.text import clean, is_invisible
 
 KINDS: dict[str, FileKind] = {".csv": "csv", ".jsonl": "jsonl", ".parquet": "parquet"}
-REQUIRED = ("text", "y_true", "y_pred")
-FIELDS = (*REQUIRED, "id", "confidence")
+TEXT = "text"
+IMAGE = "image"  # instead of a text: the path of an image file
+REQUIRED = ("y_true", "y_pred")
+FIELDS = (TEXT, *REQUIRED, "id", "confidence")
+
+A = {TEXT: "a text", IMAGE: "an image"}  # for messages
 
 MIN_ROWS_FOR_UMAP = 15  # as in project.py, which only the worker may import
 FEW_ROWS = 200
@@ -59,6 +63,12 @@ OTHER_NAMES = {
     ),
 }
 
+# Only suggested if nothing looks like a text.
+OTHER_IMAGE_NAMES = (
+    *("image", "imagepath", "imagefile", "filename", "filepath", "file", "path", "img", "imgpath"),
+    *("picture", "photo", "images"),
+)
+
 # Chinese and Japanese, Thai, Lao, Myanmar and Khmer. Korean does use spaces.
 WITHOUT_SPACES = re.compile(
     "[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff]"
@@ -72,7 +82,7 @@ NUMBER = re.compile(r"-?(0|[1-9][0-9]{0,14})(\.[0-9]{1,15})?([eE][+-]?[0-9]{1,2}
 class Predictions:
     """A checked file, ready to be saved as a run."""
 
-    # id, text, y_true and y_pred, then confidence and meta.<name> if the file has them.
+    # id, text (or image), y_true and y_pred, then confidence and meta.<name> if the file has them.
     rows: dict[str, list[Any]]
     source_sha256: str  # of the exact bytes that were read
     n_errors: int
@@ -180,7 +190,12 @@ def _name_columns(table: RawTable, warnings: list[str]) -> None:
 
 def _choose_columns(table: RawTable, wanted: Mapping[str, str]) -> dict[str, str]:
     """Decide which column is which field. Only exact names count, or the caller's own mapping."""
-    if unknown := [name for name in wanted if name not in FIELDS]:
+    if TEXT in wanted and IMAGE in wanted:
+        raise LoadError(
+            "COLUMNS_MISSING",
+            "A run is about texts or about images, so map text or image, and not both.",
+        )
+    if unknown := [name for name in wanted if name not in (*FIELDS, IMAGE)]:
         raise LoadError(
             "COLUMNS_MISSING",
             f"{quote(unknown[0])} can't be mapped. The names that can are {', '.join(FIELDS)}. "
@@ -195,11 +210,17 @@ def _choose_columns(table: RawTable, wanted: Mapping[str, str]) -> dict[str, str
         )
     if len(set(chosen.values())) < len(chosen):
         raise LoadError("COLUMNS_MISSING", "Two fields can't use the same column.")
-    for name in FIELDS:
+    # A file with a text is about texts, unless the caller says otherwise. So a column of images
+    # beside them stays what it always was: extra information.
+    is_image = IMAGE in wanted or (
+        TEXT not in chosen and TEXT not in table.names and IMAGE in table.names
+    )
+    item = IMAGE if is_image else TEXT
+    for name in (item, *FIELDS[1:]):
         if name not in chosen and name in table.names and name not in chosen.values():
             chosen[name] = name
 
-    if missing := [name for name in REQUIRED if name not in chosen]:
+    if missing := [name for name in (item, *REQUIRED) if name not in chosen]:
         free = [name for name in table.names if name not in chosen.values()]
         suggestion = _suggest_columns(missing, free)
         advice = (
@@ -213,10 +234,10 @@ def _choose_columns(table: RawTable, wanted: Mapping[str, str]) -> dict[str, str
             f"The file has no column called {' or '.join(missing)}. "
             f"{_describe_columns(table.names)} {advice}",
         )
-    for name in REQUIRED:
+    for name in (item, *REQUIRED):
         if chosen[name] in table.nested:
             raise unsupported(
-                f"The column {quote(chosen[name])} holds lists or objects. Each text and each "
+                f"The column {quote(chosen[name])} holds lists or objects. Each {item} and each "
                 "label must be a single value."
             )
     return chosen
@@ -234,6 +255,9 @@ def _suggest_columns(missing: Iterable[str], names: Sequence[str]) -> dict[str, 
             if other in free:
                 suggestion[field] = free.pop(other)
                 break
+    if TEXT in missing and TEXT not in suggestion:
+        if found := next((free[name] for name in OTHER_IMAGE_NAMES if name in free), None):
+            suggestion = {IMAGE: found, **suggestion}
     return suggestion
 
 
@@ -247,24 +271,25 @@ def _build_rows(
     table: RawTable, chosen: Mapping[str, str], warnings: list[str], *, guess_types: bool
 ) -> dict[str, list[Any]]:
     source = dict(zip(table.names, table.columns, strict=True))
-    required = zip(*(source[chosen[name]] for name in REQUIRED), strict=True)
+    item = IMAGE if IMAGE in chosen else TEXT
+    required = zip(*(source[chosen[name]] for name in (item, *REQUIRED)), strict=True)
     usable = [
         place
         for place, values in enumerate(required)
         if not any(is_missing(value) for value in values)
     ]
     if left_out := len(table.row_numbers) - len(usable):
-        warnings.append(f"Left out {count(left_out, 'row')} without a text or a label.")
+        warnings.append(f"Left out {count(left_out, 'row')} without {A[item]} or a label.")
     if not usable:
-        raise unsupported("Every row lacks a text or a label. Check which columns were used.")
+        raise unsupported(f"Every row lacks {A[item]} or a label. Check which columns were used.")
 
     def pick(name: str) -> list[Value]:
         column = source[name]
         return [column[place] for place in usable]
 
-    texts = [_as_text(value) for value in pick(chosen["text"])]
+    texts = [_as_text(value) for value in pick(chosen[item])]
     if too_long := sum(len(text) > MAX_TEXT for text in texts):
-        warnings.append(f"Cut {count(too_long, 'text')} to {MAX_TEXT:,} characters.")
+        warnings.append(f"Cut {count(too_long, item)} to {MAX_TEXT:,} characters.")
     y_true, y_pred = _match_labels(pick(chosen["y_true"]), pick(chosen["y_pred"]), warnings)
     row_numbers = [str(table.row_numbers[place]) for place in usable]
 
@@ -284,7 +309,7 @@ def _build_rows(
 
     rows: dict[str, list[Any]] = {
         "id": ids,
-        "text": [text[:MAX_TEXT] for text in texts],
+        item: [text[:MAX_TEXT] for text in texts],
         "y_true": y_true,
         "y_pred": y_pred,
     }
@@ -406,7 +431,8 @@ def _as_number(value: Value) -> float | None:
 
 def _check_rows(rows: Mapping[str, list[Any]], warnings: list[str]) -> int:
     """Look for signs that the file isn't what the user thinks. Returns the number of errors."""
-    texts: list[str] = rows["text"]
+    item = TEXT if TEXT in rows else IMAGE
+    texts: list[str] = rows[item]
     y_true: list[str] = rows["y_true"]
     y_pred: list[str] = rows["y_pred"]
     n_rows = len(texts)
@@ -441,12 +467,12 @@ def _check_rows(rows: Mapping[str, list[Any]], warnings: list[str]) -> int:
         labels_of[text].add(label)
     if unclear := sum(len(labels) > 1 for labels in labels_of.values()):
         warnings.append(
-            f"{count(unclear, 'text')} {'has' if unclear == 1 else 'have'} more than one true "
+            f"{count(unclear, item)} {'has' if unclear == 1 else 'have'} more than one true "
             "label in different rows. That is a labelling problem worth looking at."
         )
 
     if len(labels_of) == 1:
-        warnings.append("All texts are the same, so the map shows a single spot.")
+        warnings.append(f"All {item}s are the same, so the map shows a single spot.")
     elif n_rows < MIN_ROWS_FOR_UMAP:
         warnings.append(
             f"With fewer than {MIN_ROWS_FOR_UMAP} rows, the map uses a simpler method (PCA)."
@@ -456,7 +482,7 @@ def _check_rows(rows: Mapping[str, list[Any]], warnings: list[str]) -> int:
             f"This is little data: {count(n_rows, 'row')} with {count(n_errors, 'error')}. Half "
             "is kept for testing, so few patterns can be confirmed."
         )
-    if sum(map(_lacks_spaces, normal)) > n_rows / 5:
+    if item == TEXT and sum(map(_lacks_spaces, normal)) > n_rows / 5:
         warnings.append(
             "Many texts are in a language written without spaces, so word counts are unreliable. "
             "The map is not affected: it compares short runs of characters."

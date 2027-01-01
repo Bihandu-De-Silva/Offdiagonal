@@ -70,6 +70,23 @@ def find_allowed_file(path: str) -> Path:
     raise _not_allowed(roots)
 
 
+def find_allowed_image(path: str, folder: Path, roots: list[Path]) -> Path | None:
+    """The real path of an image that a predictions file names, or None if it may not be opened.
+
+    `folder` is where that file is: a relative path starts there. The names come from the file, so
+    they are checked as strictly as a path from the agent, and None gives no reason. Whether it is
+    an image is decided by its content, not by its name.
+    """
+    if not roots or _is_on_another_computer(path, roots):
+        return None
+    try:
+        real = (folder / path).resolve(strict=True)  # a full path replaces the folder
+        # Not a folder, and not a device or a pipe, which could keep us waiting for ever.
+        return real if _is_allowed(real, roots) and real.is_file() else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
 def is_inside(path: PurePath, folder: PurePath) -> bool:
     """Compares whole folder names, so /data-private is not inside /data.
 

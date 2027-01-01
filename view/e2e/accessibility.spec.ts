@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { contexts, drag, drawLasso, onPage, saves, view } from "./actions";
 import contract from "./contract.json" with { type: "json" };
+import { IMAGES } from "./images";
 import { openInHost, RUN, toolError, toolResult, type Options } from "./host";
 
 const button = (page: Page, name: string | RegExp): Locator =>
@@ -23,6 +24,7 @@ test.describe("automatic checks (WCAG 2.2 A and AA)", () => {
     ready: [{}],
     preview: [{ displayMode: "inline" }],
     "selected cluster": [{}, (page) => late(page).click()],
+    images: [IMAGES, drawLasso],
     proposal: [proposal],
     processing: [{ points: () => toolError(contract.run_not_ready), started: "10% done" }],
     error: [{ points: () => toolError("Timed out"), started: "Timed out" }],

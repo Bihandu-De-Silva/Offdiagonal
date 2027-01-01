@@ -5,6 +5,7 @@
 # pyright: reportUnknownArgumentType=false
 
 import logging
+from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
@@ -13,12 +14,17 @@ from numpy.typing import NDArray
 from sklearn.cluster import HDBSCAN
 from sklearn.feature_extraction.text import CountVectorizer
 
+from offdiagonal.core.summary import MAX_LABEL
+from offdiagonal.core.text import clean
+
 logger = logging.getLogger(__name__)
 
 MIN_SAMPLES = 5
 MANY_ROWS = 10_000  # from here on, scikit-learn alone is slow
 UNCLUSTERED = -1
 WORDS_IN_NAME = 3
+LABELS_IN_NAME = 2
+MIN_SHARE_OF_LABEL = 0.25
 MAX_WORD_LENGTH = 30
 # A word in fewer rows could point to one person (spec section 12.2). Names are shown to the agent
 # even if the user turned off sharing row text.
@@ -80,4 +86,25 @@ def name_clusters(
         chosen = [str(words[word])[:MAX_WORD_LENGTH] for word in best if lead[word] > 0]
         if chosen:
             names[number] = ", ".join(chosen)
+    return names
+
+
+def name_clusters_by_label(
+    labels: Sequence[str], clusters: NDArray[np.int32], confirm: NDArray[np.bool_]
+) -> dict[int, str]:
+    """Name each cluster of images after its most common true labels, such as "cat, dog (group 2)".
+
+    A picture has no words. The names come from explore rows only, like those of texts.
+    """
+    names = {int(number): f"group {number + 1}" for number in np.unique(clusters[clusters >= 0])}
+    for number, plain_name in names.items():
+        inside = np.flatnonzero((clusters == number) & ~confirm).tolist()
+        found = Counter(labels[row] for row in inside)
+        common = [
+            clean(label, MAX_LABEL)
+            for label, n in sorted(found.items(), key=lambda item: (-item[1], item[0]))
+            if n >= max(MIN_ROWS_WITH_WORD, len(inside) * MIN_SHARE_OF_LABEL)
+        ]
+        if common:
+            names[number] = f"{', '.join(common[:LABELS_IN_NAME])} ({plain_name})"
     return names

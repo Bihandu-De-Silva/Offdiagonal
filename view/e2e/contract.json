@@ -2,6 +2,7 @@
   "run_deleted": "Error executing tool get_map_points: NOT_FOUND: there are no runs yet.",
   "run_not_ready": "Error executing tool get_map_points: RUN_NOT_READY: The run is 10% done, now embedding. Call get_run to check again.",
   "get_map_points": {
+    "kind": "text",
     "x": [1000, 1200, 1100, 3000, 3100],
     "y": [1000, 1000, 1200, 3000, 3000],
     "error": [1, 1, 0, 1, 0],
@@ -49,6 +50,10 @@
         "points": [[600, 600], [1600, 600], [1600, 1600], [600, 1600]]
       }
     }
+  },
+  "get_thumbnails": {
+    "images": [{ "jpeg": "", "y_true": "cat", "y_pred": "dog", "is_error": true }],
+    "note": ""
   },
   "polygon": {
     "kind": "polygon",

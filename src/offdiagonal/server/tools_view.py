@@ -4,17 +4,30 @@ Hosts are asked to hide them from the agent, but a host may not. Check their inp
 as any other tool's.
 """
 
+import base64
+from dataclasses import asdict
 from typing import Annotated, Literal
 
+import numpy as np
 from mcp_types import CallToolResult, TextContent
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from offdiagonal.core.compare import load_pairs
+from offdiagonal.core.contrast import choose_examples
 from offdiagonal.core.points import POINT_COLUMNS, choose_points
+from offdiagonal.core.split import item_keys
 from offdiagonal.core.store import NotFoundError
-from offdiagonal.server.errors import find_ready_run, open_store, tool_error
-from offdiagonal.server.groups import save_region
+from offdiagonal.core.summary import MAX_LABEL
+from offdiagonal.core.text import clean
+from offdiagonal.core.thumbs import load_thumbs
+from offdiagonal.runs import is_image_run
+from offdiagonal.server.errors import find_ready_run, find_selection, open_store, tool_error
+from offdiagonal.server.groups import find_group, save_region
+from offdiagonal.server.host import may_share_text
 from offdiagonal.server.tools_findings import FailureModeReport, list_modes, report_mode
+
+MAX_THUMBNAILS = 12
+MAX_IMAGE_DATA = 90_000  # characters, for all of them together
 
 Coord = Annotated[int, Field(ge=0, le=4095)]
 
@@ -55,11 +68,22 @@ class MapState(BaseModel):
     selection: LatestSelection | None = Field(description="Null if nothing was selected yet")
 
 
+class Thumbnail(BaseModel):
+    jpeg: str = Field(description="In base64")
+    y_true: str
+    y_pred: str
+    is_error: bool
+
+
+class Thumbnails(BaseModel):
+    images: list[Thumbnail]
+    note: str = Field(description="Why there are none, or empty")
+
+
 class MapPoints(BaseModel):
     """Compact on purpose: entry n of every list describes the same point."""
 
-    model_config = ConfigDict(from_attributes=True)
-
+    kind: Literal["text", "image"]
     x: list[int]
     y: list[int]
     error: list[int] = Field(description="1 for a wrong prediction, 0 for a correct one")
@@ -83,16 +107,15 @@ def get_map_points(
     store = open_store()
     run = find_ready_run(store, run_id)
     split = store.load_split(run_id)
-    points = MapPoints.model_validate(
-        choose_points(
-            store.load_rows(run_id, POINT_COLUMNS),
-            store.load_arrays(run_id, "coords")["xy"],
-            split.confirm,
-            split.seed,
-            cursor,
-            load_pairs(store, run).was_error if "compare_with" in run.config else None,
-        )
+    chosen = choose_points(
+        store.load_rows(run_id, POINT_COLUMNS),
+        store.load_arrays(run_id, "coords")["xy"],
+        split.confirm,
+        split.seed,
+        cursor,
+        load_pairs(store, run).was_error if "compare_with" in run.config else None,
     )
+    points = MapPoints(**asdict(chosen), kind="image" if is_image_run(run) else "text")
     # Returning the model itself would send the points twice, because the SDK repeats
     # structured content as text.
     text = f"{len(points.x):,} of {points.n_rows:,} points."
@@ -134,6 +157,43 @@ def get_map_state(run_id: str) -> MapState:
                 "region": latest.region,
             }
         ),
+    )
+
+
+def get_thumbnails(
+    run_id: str, selection_id: str = "latest"
+) -> Annotated[CallToolResult, Thumbnails]:
+    """Get small copies of some images in a selection, errors and correct ones in turn."""
+    store = open_store()
+    run = find_ready_run(store, run_id)
+    selection = find_selection(store, run_id, selection_id)
+    answer = Thumbnails(images=[], note="")
+    if not may_share_text():
+        # A chat app might let the agent call this too, and then the images would reach it.
+        answer.note = "Images are not shown, because sharing rows is turned off."
+    elif is_image_run(run):
+        rows = store.load_rows(run_id)
+        split = store.load_split(run_id)
+        inside = find_group(store, run_id, selection.region, rows) & ~split.confirm
+        is_error = np.array(rows["y_true"]) != np.array(rows["y_pred"])
+        chosen = choose_examples(item_keys(rows), inside, is_error, split.seed, MAX_THUMBNAILS)
+        size = 0
+        for row, thumb in zip(chosen, load_thumbs(store, run_id, chosen), strict=True):
+            jpeg = base64.b64encode(thumb).decode()
+            size += len(jpeg)
+            if size > MAX_IMAGE_DATA:
+                break
+            answer.images.append(
+                Thumbnail(
+                    jpeg=jpeg,
+                    y_true=clean(rows["y_true"][row], MAX_LABEL),
+                    y_pred=clean(rows["y_pred"][row], MAX_LABEL),
+                    is_error=bool(is_error[row]),
+                )
+            )
+    text = f"{len(answer.images)} images."
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)], structured_content=answer.model_dump()
     )
 
 

@@ -2,6 +2,7 @@ import type { Position } from "./transform";
 
 /** What get_map_points returns. Entry n of every list describes the same point. */
 export type Page = {
+  kind: "text" | "image";
   x: number[];
   y: number[];
   /** 1 for a wrong prediction, 0 for a correct one. Errors come first. */

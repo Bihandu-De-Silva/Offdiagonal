@@ -19,9 +19,9 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from offdiagonal.core.features import Rows, field_kinds, find_links, numeric_values
+from offdiagonal.core.features import Rows, field_kinds, find_links, item_names, numeric_values
 from offdiagonal.core.loading import WITHOUT_SPACES
-from offdiagonal.core.split import normalise
+from offdiagonal.core.split import item_keys, normalise
 from offdiagonal.core.summary import MAX_LABEL, Confusion
 from offdiagonal.core.text import clean, fold
 
@@ -51,6 +51,7 @@ class Tally:
 
 @dataclass(frozen=True)
 class Example:
+    row: int  # for us, never for the agent: it says where in the file the row is
     text: str
     y_true: str
     y_pred: str
@@ -105,12 +106,13 @@ def describe_group(
         ),
         examples=tuple(
             Example(
-                text=clean(rows["text"][row], MAX_EXAMPLE),
+                row=row,
+                text=clean(item_names(rows)[row], MAX_EXAMPLE),
                 y_true=clean(y_true[row], MAX_LABEL),
                 y_pred=clean(y_pred[row], MAX_LABEL),
                 is_error=bool(is_error[row]),
             )
-            for row in _choose_examples(rows["text"], inside, is_error, seed, n_examples)
+            for row in choose_examples(item_keys(rows), inside, is_error, seed, n_examples)
         ),
     )
 
@@ -128,7 +130,7 @@ def find_differences(
     kinds = field_kinds(rows)
     rows = {name: [values[place] for place in places] for name, values in rows.items()}
     links = find_links(rows)
-    found = _word_differences(rows["text"], is_inside)
+    found = _word_differences(rows["text"], is_inside) if "text" in rows else []
     for field, kind in kinds.items():
         if links.get(field) == "errors":
             continue  # it would only say again that the rows are wrong
@@ -277,7 +279,7 @@ def _tally(rows: NDArray[np.bool_], is_error: NDArray[np.bool_]) -> Tally:
     return Tally(int(rows.sum()), int((rows & is_error).sum()))
 
 
-def _choose_examples(
+def choose_examples(
     texts: Sequence[str],
     inside: NDArray[np.bool_],
     is_error: NDArray[np.bool_],
