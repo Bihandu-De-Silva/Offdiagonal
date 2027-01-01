@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
-import { describeCorrect, describeNumbers, loadPoints, nearestCluster, type Page } from "./points";
+import { FIXED, NEWLY_WRONG, NOT_COMPARED, STILL_WRONG, describeChange, describeCorrect, describeNumbers, loadPoints, nearestCluster, type Page } from "./points";
 
 /** A server with `errors` wrong and `correct` right rows. x is the row's place in the order. */
-function server(errors: number, correct: number, pageSize: number) {
+function server(errors: number, correct: number, pageSize: number, fixed = 0) {
   const asked: number[] = [];
   const fetchPage = (cursor: number): Promise<Page> => {
     asked.push(cursor);
@@ -19,6 +19,7 @@ function server(errors: number, correct: number, pageSize: number) {
       labels: ["a"],
       n_rows: total,
       n_errors: errors,
+      was_error: fixed ? x.map((row) => (row >= errors && row < errors + fixed ? 1 : 0)) : [],
       next_cursor: cursor + pageSize < total ? cursor + pageSize : null,
     });
   };
@@ -57,4 +58,22 @@ test("a click finds the cluster of the nearest point that is in one", async () =
   expect(nearestCluster(points, { x: 1.2, y: 0 })).toBe(4);
   points.cluster = [-1, -1, -1];
   expect(nearestCluster(points, { x: 0, y: 0 })).toBeUndefined();
+});
+
+test("every fixed error is loaded too, and is not part of the sample", async () => {
+  const { asked, fetchPage } = server(4, 30, 10, 12);
+  const points = await loadPoints(fetchPage);
+  expect(asked).toEqual([0, 10]);
+  expect(describeChange(points)).toEqual([
+    "Since the older model: 12 fixed, 4 newly wrong, 0 still wrong",
+  ]);
+  expect(describeCorrect(points)).toBe("correct (sample: 4 of 18)");
+});
+
+test("each point says what happened since the older model", async () => {
+  const page: Page = { ...(await server(3, 3, 10).fetchPage(0)), was_error: [1, 0, -1, 1, 0, -1] };
+  const points = await loadPoints(() => Promise.resolve(page));
+  expect(points.change).toEqual([STILL_WRONG, NEWLY_WRONG, NOT_COMPARED, FIXED, -1, -1]);
+  const alone = await loadPoints(server(3, 3, 10).fetchPage);
+  expect([alone.change, describeChange(alone)]).toEqual([[], []]);
 });

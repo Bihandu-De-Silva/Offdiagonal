@@ -272,6 +272,11 @@ DECOY = GroupSpec(
 )
 SPECIAL_GROUPS = (*PATTERNS, DECOY)
 
+# The newer model has learned to read very short tickets, and has become bad at Spanish. All other
+# tickets have the same error rate as before.
+NEWER_RATES = {"very_short": 0.10, "spanish": 0.40}
+SHARE_ANSWERED_AFRESH = 0.2
+
 
 def _write_tickets(rng: random.Random) -> list[Ticket]:
     """Every text is unique, because a real classifier answers identical texts identically."""
@@ -293,11 +298,14 @@ def _write_tickets(rng: random.Random) -> list[Ticket]:
     return tickets
 
 
-def generate(seed: int = 0, *, planted: bool = True) -> Demo:
+def generate(seed: int = 0, *, planted: bool = True, newer: bool = False) -> Demo:
     """Build the demo data in memory.
 
     With planted=False the tickets are the same, but every one has the same chance of being
     wrong. That chance is the planted data's average, so the two are equally accurate overall.
+
+    newer=True gives the predictions of a second, newer model for the same tickets. It has one
+    planted fix and one planted regression: see NEWER_RATES.
     """
     # Two separate streams, so that switching planting off changes the mistakes and not the texts.
     # These numbers only need to be repeatable, not secret, hence the noqa.
@@ -311,12 +319,20 @@ def generate(seed: int = 0, *, planted: bool = True) -> Demo:
         base += extra * GROUP_ROWS / N_ROWS
         rates = dict.fromkeys(rates, base)
 
+    old_rates = {**rates, "ordinary": base}
+    new_rates = {**old_rates, **(NEWER_RATES if planted else {})}
+    newer_rng = random.Random(f"{seed}/newer")  # noqa: S311
+
     rows: list[Row] = []
     members: dict[str, list[str]] = {name: [] for name in rates}
     for number, ticket in enumerate(_write_tickets(text_rng), start=1):
         row_id = f"T-{number:04}"
         # Each ticket is its own coin flip, so group rates land near the target, not exactly on it.
         is_wrong = error_rng.random() < rates.get(ticket.group, base)
+        if newer:
+            is_wrong = _predict_again(
+                newer_rng, is_wrong, old_rates[ticket.group], new_rates[ticket.group]
+            )
         y_pred = ticket.y_wrong if is_wrong else ticket.y_true
         rows.append(Row(row_id, ticket.text, ticket.y_true, y_pred, text_rng.choice(CHANNELS)))
         if ticket.group in members:
@@ -327,13 +343,23 @@ def generate(seed: int = 0, *, planted: bool = True) -> Demo:
             name=spec.name,
             description=spec.description,
             rule=spec.rule,
-            error_rate=rates[spec.name],
+            error_rate=(new_rates if newer else rates)[spec.name],
             is_decoy=spec is DECOY,
             row_ids=tuple(members[spec.name]),
         )
         for spec in SPECIAL_GROUPS
     )
     return Demo(tuple(rows), Truth(seed, planted, base, groups))
+
+
+def _predict_again(rng: random.Random, was_wrong: bool, old_rate: float, new_rate: float) -> bool:
+    """Whether the newer model is wrong. Two models mostly fail on the same tickets, so it keeps
+    the older one's answer, apart from some chance and what its new rate asks for."""
+    if rng.random() < SHARE_ANSWERED_AFRESH:
+        return rng.random() < new_rate
+    if was_wrong:
+        return rng.random() < min(new_rate / old_rate, 1)
+    return rng.random() < max((new_rate - old_rate) / (1 - old_rate), 0)
 
 
 def to_csv(demo: Demo) -> str:
@@ -356,14 +382,16 @@ def write_demo(folder: Path, seed: int = 0, *, planted: bool = True) -> Path:
     return data_path
 
 
-def queue_demo_run(store: Store, seed: int = 0) -> Run:
+def queue_demo_run(
+    store: Store, seed: int = 0, *, newer: bool = False, compare_with: str | None = None
+) -> Run:
     """Add a run with the demo data, ready for the worker.
 
     If the same data was already loaded with the same settings, return that run instead.
     """
-    demo = generate(seed)
+    demo = generate(seed, newer=newer)
     sha256 = hashlib.sha256(to_csv(demo).encode("utf-8")).hexdigest()
-    config = run_config(seed)
+    config = run_config(seed, compare_with)
     if existing := store.find_same_run(sha256, config):
         return existing
 
@@ -374,4 +402,5 @@ def queue_demo_run(store: Store, seed: int = 0) -> Run:
         "y_pred": [row.y_pred for row in demo.rows],
         "meta.channel": [row.channel for row in demo.rows],
     }
-    return store.create_run("Demo tickets", DATA_FILE, sha256, config, rows)
+    name = "Demo tickets, newer model" if newer else "Demo tickets"
+    return store.create_run(name, DATA_FILE, sha256, config, rows)

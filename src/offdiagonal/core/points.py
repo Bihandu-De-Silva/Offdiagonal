@@ -32,6 +32,9 @@ class Points:
     n_rows: int  # the whole explore half, drawn or not
     n_errors: int
     next_cursor: int | None
+    # What the older model did, if there is one: 1 for wrong, 0 for right, -1 for a row that isn't
+    # in its run. Empty without an older model.
+    was_error: list[int]
 
 
 def choose_points(
@@ -40,10 +43,12 @@ def choose_points(
     confirm: NDArray[np.bool_],
     seed: int,
     start: int = 0,
+    was_error: NDArray[np.int8] | None = None,
 ) -> Points:
     """Return up to MAX_POINTS explore rows, from place `start` on.
 
-    Every error comes before the first correct row, because the errors are what the map is for.
+    Every error comes before the first correct row, because the errors are what the map is for. If
+    there is an older model, the errors it made and the newer one doesn't come next.
     Within each kind the order is random, so a page that holds only some of them is a fair
     sample. The seed makes that order the same on every call, which is what lets pages line up.
     """
@@ -51,6 +56,8 @@ def choose_points(
     explore = np.random.default_rng(seed).permutation(np.flatnonzero(~confirm)).tolist()
     errors = [row for row in explore if y_true[row] != y_pred[row]]
     correct = [row for row in explore if y_true[row] == y_pred[row]]
+    if was_error is not None:
+        correct.sort(key=lambda row: was_error[row] != 1)  # keeps the random order otherwise
     order = errors + correct
 
     by_errors = Counter(label for row in errors for label in (y_true[row], y_pred[row]))
@@ -72,4 +79,5 @@ def choose_points(
         n_rows=len(order),
         n_errors=len(errors),
         next_cursor=end if end < len(order) else None,
+        was_error=[] if was_error is None else was_error[page].tolist(),
     )

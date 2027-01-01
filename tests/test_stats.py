@@ -17,6 +17,8 @@ from hypothesis import strategies as st
 from offdiagonal.core.stats import (
     ALPHA,
     MIN_ROWS,
+    change_p,
+    change_verdict,
     excess_error_p,
     holm,
     rate_difference,
@@ -154,3 +156,32 @@ def test_scipy_is_loaded_only_when_a_test_runs() -> None:
     """It takes most of a second, which the server would otherwise spend at every start."""
     script = "import sys, offdiagonal.core.stats; assert 'scipy' not in sys.modules"
     subprocess.run([sys.executable, "-c", script], check=True, timeout=60)  # noqa: S603
+
+
+# change_p: which of two models is better on the same rows
+
+
+@pytest.mark.parametrize(
+    ("fixed", "broken", "expected"),
+    [
+        (0, 0, 1.0),
+        (5, 5, 1.0),
+        (10, 0, 2 / 2**10),  # by hand: ten heads or ten tails
+        (0, 10, 2 / 2**10),
+        (8, 2, 2 * (1 + 10 + 45) / 2**10),
+    ],
+)
+def test_change_p_matches_a_count_of_coin_flips(fixed: int, broken: int, expected: float) -> None:
+    assert change_p(fixed, broken) == pytest.approx(expected)
+
+
+def test_change_p_refuses_impossible_counts() -> None:
+    with pytest.raises(ValueError, match="negative"):
+        change_p(-1, 3)
+
+
+def test_change_verdict() -> None:
+    assert change_verdict(20, 9, 1, 0.049) == "improved"
+    assert change_verdict(20, 1, 9, 0.049) == "worse"
+    assert change_verdict(20, 9, 1, 0.05) == "no_clear_change"
+    assert change_verdict(19, 19, 0, 0.0001) == "too_few_rows"

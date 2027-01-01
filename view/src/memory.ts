@@ -19,6 +19,6 @@ export function recall(saved: unknown, run: string): Memory | undefined {
     within(memory.zoom, 1, MAX_ZOOM) &&
     within(memory.x, 0, MAP_MAX) &&
     within(memory.y, 0, MAP_MAX) &&
-    (memory.by === "y_true" || memory.by === "y_pred");
+    (memory.by === "y_true" || memory.by === "y_pred" || memory.by === "change");
   return fits ? (memory as Memory) : undefined;
 }

@@ -23,6 +23,7 @@ import { showMessage } from "./message";
 import { showModes, type Mode } from "./modes";
 import { watchForNewer } from "./newest";
 import {
+  describeChange,
   describeCorrect,
   describeNumbers,
   loadPoints,
@@ -64,6 +65,7 @@ const clearButton = find<HTMLButtonElement>("#clear");
 const askButton = find<HTMLButtonElement>("#ask");
 const fullscreenButton = find<HTMLButtonElement>("#fullscreen");
 const colourBy = find<HTMLSelectElement>("#colour-by");
+const changeOption = new Option("change", "change"); // only there if there is an older model
 const retryButton = find<HTMLButtonElement>("#retry");
 const legend = find("#legend");
 const modesSection = find("#modes");
@@ -160,11 +162,13 @@ function applyColours(): void {
 }
 
 function showLegend(current: Look): void {
+  const kind = current.colourBy === "change" ? "Changes since the older model" : "Errors by label";
+  legend.setAttribute("aria-label", `${kind}. Press one to highlight it.`);
   legend.replaceChildren(
-    ...current.grouping.groups.map(({ name, errors, colour }, group) => {
+    ...current.grouping.groups.map(({ name, errors, colour, isRing }, group) => {
       const swatch = document.createElement("i");
-      swatch.className = "disc";
-      if (colour !== null) swatch.style.background = `var(--group-${colour + 1})`;
+      swatch.className = isRing ? "thick ring" : "disc";
+      if (colour !== null) swatch.style.setProperty("--mark", `var(--group-${colour + 1})`);
       const button = document.createElement("button");
       button.type = "button";
       button.setAttribute("aria-pressed", String(current.highlighted === group));
@@ -209,12 +213,17 @@ async function load(run: string): Promise<void> {
   } finally {
     processing = false;
   }
-  showMessage(numbers, describeNumbers(points));
+  showMessage(numbers, describeNumbers(points), ...describeChange(points));
+  const compared = points.change.length > 0;
+  if (compared) {
+    colourBy.append(changeOption);
+    colourBy.value = "change"; // that is what the user opened this map for
+  }
   find("#correct-label").textContent = describeCorrect(points);
   find("#key").hidden = false;
   const memory = recall(savedMemory(), run);
   if (memory) {
-    colourBy.value = memory.by;
+    if (memory.by !== "change" || compared) colourBy.value = memory.by;
     changeView((old) => ({ ...old, zoom: memory.zoom, x: memory.x, y: memory.y }));
   }
   applyColours();

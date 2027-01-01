@@ -38,6 +38,7 @@ function manyPoints(): object {
     n_rows: 25_000,
     n_errors: ERRORS,
     next_cursor: null,
+    was_error: [],
   };
 }
 

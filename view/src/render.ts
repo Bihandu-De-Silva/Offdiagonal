@@ -1,9 +1,10 @@
 import type { ColourBy, Grouping } from "./groups";
-import type { Points } from "./points";
+import { FIXED, type Points } from "./points";
 import { toScreen, type Position, type View } from "./transform";
 
 const ERROR_RADIUS = 3;
 const CORRECT_RADIUS = 2;
+const FIXED_LINE = 1.75;
 const FADED = 0.12;
 /** Fainter than the errors, but still at least 3:1 against the background (WCAG AA). */
 export const CORRECT_ALPHA = 0.75;
@@ -58,9 +59,11 @@ export function drawMap(
 
   // Correct rows are small, faint rings and errors are larger, solid discs, so they differ in
   // size and shape as well as colour. They go first, so they never cover an error.
+  const showsChange = look.colourBy === "change";
   const ring = CORRECT_RADIUS * growth;
   context.beginPath();
-  each(0, ring, (x, y) => {
+  each(0, ring, (x, y, n) => {
+    if (showsChange && points.change[n] === FIXED) return;
     context.moveTo(x + ring, y);
     context.arc(x, y, ring, 0, 2 * Math.PI);
   });
@@ -85,6 +88,22 @@ export function drawMap(
       context.stroke();
     });
   };
+  // The fixed ones are correct now, so they stay rings, as large and thick as an error is.
+  if (showsChange) {
+    const colour = look.grouping.groups[FIXED]?.colour ?? 0;
+    context.globalAlpha = look.highlighted === undefined || look.highlighted === FIXED ? 1 : FADED;
+    context.strokeStyle = colours.groups[colour] ?? colours.neutral;
+    context.lineWidth = FIXED_LINE;
+    context.beginPath();
+    each(0, disc, (x, y, n) => {
+      if (points.change[n] !== FIXED) return;
+      context.moveTo(x + disc, y);
+      context.arc(x, y, disc, 0, 2 * Math.PI);
+    });
+    context.stroke();
+    context.strokeStyle = colours.surface;
+    context.lineWidth = 1;
+  }
   if (look.highlighted !== undefined) drawErrors((group) => group !== look.highlighted, FADED);
   drawErrors((group) => look.highlighted === undefined || group === look.highlighted, 1);
   context.globalAlpha = 1;

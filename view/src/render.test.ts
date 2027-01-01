@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { groupLabels } from "./groups";
+import { groupLabels, type ColourBy } from "./groups";
 import type { Points } from "./points";
 import { drawMap } from "./render";
 import { wholeMap, zoomAt, type View } from "./transform";
@@ -17,16 +17,18 @@ const POINTS: Points = {
   labels: ["a", "b"],
   n_rows: 3,
   n_errors: 2,
+  change: [],
 };
 
 /** jsdom has no canvas, so this records the circles instead of drawing them. */
-function record({ view = wholeMap(600, 400), highlighted = undefined as number | undefined, selected = undefined as number | undefined } = {}) {
-  type Circle = { radius: number; fill: string | undefined; alpha: number };
+function record({ points = POINTS, colourBy = "y_true" as ColourBy, view = wholeMap(600, 400), highlighted = undefined as number | undefined, selected = undefined as number | undefined } = {}) {
+  type Circle = { radius: number; fill: string | undefined; line?: string; alpha: number };
   const circles: Circle[] = [];
   let path: Circle[] = [];
   const context = {
     globalAlpha: 1,
     fillStyle: "",
+    strokeStyle: "",
     beginPath: () => (path = []),
     moveTo: () => undefined,
     fillRect: () => undefined,
@@ -36,10 +38,13 @@ function record({ view = wholeMap(600, 400), highlighted = undefined as number |
       circles.push(circle);
     },
     fill: () => path.forEach((circle) => (circle.fill = context.fillStyle)),
-    stroke: () => path.forEach((circle) => (circle.alpha = context.globalAlpha)),
+    stroke: () => path.forEach((circle) => {
+        circle.alpha = context.globalAlpha;
+        circle.line = context.strokeStyle;
+      }),
   };
-  const look = { colourBy: "y_true" as const, grouping: groupLabels(POINTS, "y_true"), highlighted };
-  drawMap(context as unknown as CanvasRenderingContext2D, view, POINTS, look, COLOURS, selected);
+  const look = { colourBy, grouping: groupLabels(points, colourBy), highlighted };
+  drawMap(context as unknown as CanvasRenderingContext2D, view, points, look, COLOURS, selected);
   return circles;
 }
 
@@ -78,4 +83,16 @@ test("the outline of a selected cluster goes under the points", () => {
   ]);
   expect(circles.slice(6).map(({ fill }) => fill)).toEqual([undefined, "blue", "orange"]);
   expect(record({ selected: 5 })).toHaveLength(3);
+});
+
+test("a fixed error is a ring in its own colour, but only when changes are shown", () => {
+  const points = { ...POINTS, change: [0, 1, 2] };
+  const colours = { points, colourBy: "change" as const };
+  const [fixed, ...errors] = record(colours);
+  expect(fixed).toMatchObject({ fill: undefined, line: "grey", alpha: 1 }); // the palette here has 2
+  expect(fixed?.radius).toBe(errors[0]?.radius);
+  expect(errors.map(({ fill }) => fill)).toEqual(["blue", "grey"]);
+  expect(record({ ...colours, highlighted: 0 })[0]?.alpha).toBeLessThan(0.2);
+  expect(record({ ...colours, highlighted: 2 })[0]?.alpha).toBe(1);
+  expect(record({ points })[0]?.radius).toBeLessThan(errors[0]?.radius ?? 0);
 });

@@ -43,6 +43,9 @@ test.describe("each state", () => {
     await expect(view(page).getByText("The agent will see this")).toBeVisible();
   });
   shows("proposal", "selected", { state: () => toolResult(contract.get_map_state) });
+  shows("compared", "ready", {
+    points: () => toolResult({ ...contract.get_map_points, was_error: [1, 0, 1, 0, 0] }),
+  });
   shows("error", "error", {
     points: () => toolError("RUN_FAILED: The run failed. The disk is full."),
     started: "The disk is full.",
@@ -115,6 +118,25 @@ test("the place on the map is kept by the chat app, and comes back", async ({ pa
   await view(page).getByRole("button", { name: "Zoom in" }).click();
   await expect.poll(() => sent.at(-1)?.method).toBe("ui/set-view-state");
   expect(sent.at(-1)?.params).toEqual({ state: { ...kept, zoom: 3.2 } });
+});
+
+test("a map with an older model shows what changed, and can still show labels", async ({ page }) => {
+  const compared = { ...contract.get_map_points, was_error: [1, 0, 1, 0, 0] };
+  await openInHost(page, { points: () => toolResult(compared) });
+  await expect(
+    view(page).getByText("Since the older model: 1 fixed, 2 newly wrong, 1 still wrong"),
+  ).toBeVisible();
+  await expect(view(page).getByRole("combobox")).toHaveValue("change");
+  await expect(view(page).getByRole("list", { name: "Changes since the older model" })).toBeVisible();
+  await view(page).getByRole("button", { name: "fixed (1)" }).click();
+  await view(page).getByRole("combobox").selectOption("y_true");
+  await expect(view(page).getByRole("list", { name: "Errors by label" })).toBeVisible();
+});
+
+test("without an older model there is no such choice", async ({ page }) => {
+  await openInHost(page);
+  await expect(view(page).getByRole("combobox")).toHaveValue("y_true");
+  await expect(view(page).getByRole("option")).toHaveCount(2);
 });
 
 test("Try again loads the map once the reason is gone", async ({ page }) => {

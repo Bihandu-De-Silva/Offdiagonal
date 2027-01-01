@@ -19,10 +19,11 @@ TIME_LIMIT_MINUTES = 15
 logger = logging.getLogger(__name__)
 
 
-def run_config(seed: int = 0) -> JsonObject:
+def run_config(seed: int = 0, compare_with: str | None = None) -> JsonObject:
     """The settings that decide what a run looks like. The same data and settings give one run.
 
-    Raises LoadError if the chosen embedder can't be used.
+    `compare_with` is the run of an older model on the same rows. Raises LoadError if the chosen
+    embedder can't be used.
     """
     embedder = chosen_embedder()
     # A different version of any of these can draw a different map.
@@ -30,7 +31,8 @@ def run_config(seed: int = 0) -> JsonObject:
     versions = {package: version(package) for package in packages}
     if embedder in MODELS:
         versions |= {"model2vec": version("model2vec"), embedder: MODELS[embedder].revision}
-    return {"seed": seed, "embedder": embedder, "versions": versions}
+    config = {"seed": seed, "embedder": embedder, "versions": versions}
+    return {**config, "compare_with": compare_with} if compare_with else config
 
 
 def start_next(store: Store) -> None:

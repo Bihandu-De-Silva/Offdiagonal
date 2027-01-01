@@ -13,7 +13,7 @@ from mcp.server.mcpserver.resources import TextResource
 from mcp_types import ToolAnnotations
 
 from offdiagonal import __version__
-from offdiagonal.server import tools_findings, tools_model, tools_view
+from offdiagonal.server import tools_compare, tools_findings, tools_model, tools_view
 from offdiagonal.server.tasks import Tasks
 
 VIEW_URI = "ui://offdiagonal/map.html"
@@ -80,6 +80,7 @@ mcp.tool(annotations=READ_ONLY)(tools_model.get_run)
 mcp.tool(annotations=SAVES)(tools_model.select_rows)
 mcp.tool(annotations=READ_ONLY)(tools_model.describe_selection)
 mcp.tool(annotations=ADDS_TO_LEDGER)(tools_model.test_hypothesis)
+mcp.tool(annotations=READ_ONLY)(tools_compare.compare_models)
 mcp.tool(annotations=SAVES)(tools_findings.save_failure_mode)
 mcp.tool(annotations=SAVES)(tools_findings.export_report)
 mcp.tool(annotations=READ_ONLY)(tools_model.report_host)

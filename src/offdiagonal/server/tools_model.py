@@ -40,6 +40,7 @@ from offdiagonal.server.tools_findings import FailureModeReport, list_modes
 
 RECENT_RUNS = 10
 DEMO = "demo"  # not a possible file, because it has no type
+DEMO_NEWER = "demo v2"
 MAX_NAME = 100
 MAX_COLUMNS_LISTED = 30
 MAX_CONFUSIONS = 10
@@ -242,7 +243,10 @@ def load_summary(store: Store, run_id: str) -> Summary:
 def load_predictions(
     path: Annotated[
         str,
-        Field(description='A .csv, .jsonl or .parquet file, or "demo" for made-up support tickets'),
+        Field(
+            description='A .csv, .jsonl or .parquet file, or "demo" for made-up support tickets. '
+            '"demo v2" has a newer model\'s predictions for the same tickets'
+        ),
     ],
     columns: Annotated[
         dict[str, str] | None,
@@ -252,6 +256,13 @@ def load_predictions(
         ),
     ] = None,
     name: Annotated[str | None, Field(description="What to call the run")] = None,
+    compare_with: Annotated[
+        str | None,
+        Field(
+            description="Only if this is a newer model's file for the same rows as an earlier "
+            "run: the ID of that run. compare_models then says what changed"
+        ),
+    ] = None,
 ) -> LoadReport:
     """Load a file with a text classifier's predictions, and start preparing its error map.
 
@@ -261,12 +272,15 @@ def load_predictions(
     store = open_store()
     other: list[str] = []
     try:
+        if compare_with is not None:
+            find_ready_run(store, compare_with)
         time_limit()  # the worker needs this setting, and here a mistake in it can be reported
         known = {run.run_id for run in store.list_runs()}
-        if path.strip().lower() == DEMO:
-            run = queue_demo_run(store)
+        if (demo := path.strip().lower()) in (DEMO, DEMO_NEWER):
+            newer = demo == DEMO_NEWER
+            run = queue_demo_run(store, newer=newer, compare_with=compare_with)
         else:
-            run, other = _queue_file(store, find_allowed_file(path), columns, name)
+            run, other = _queue_file(store, find_allowed_file(path), columns, name, compare_with)
     except LoadError as error:
         raise tool_error(error.code, str(error)) from error
     except Exception as error:
@@ -294,7 +308,11 @@ def load_predictions(
 
 
 def _queue_file(
-    store: Store, file: Path, columns: dict[str, str] | None, name: str | None
+    store: Store,
+    file: Path,
+    columns: dict[str, str] | None,
+    name: str | None,
+    compare_with: str | None,
 ) -> tuple[Run, list[str]]:
     """Copy the file into a new run. The worker reads the copy, so later changes don't matter."""
     limits = Limits.from_environment()
@@ -302,7 +320,7 @@ def _queue_file(
     data = read_bytes(file, limits)
     chosen, other = check_columns(data, kind, columns, limits)
     sha256 = hashlib.sha256(data).hexdigest()
-    config = {**run_config(), "format": kind, "columns": chosen}
+    config = {**run_config(compare_with=compare_with), "format": kind, "columns": chosen}
     run = store.find_same_run(sha256, config)
     if run is None:
         title = clean(name or file.name, MAX_NAME) or "Untitled"
@@ -335,6 +353,7 @@ def get_run(run_id: str | None = None) -> RunReport:
         summary=(
             f"The model got {n_errors:,} of {n_rows:,} rows wrong. The details below cover the "
             f"{summary.n_rows:,} rows of the explore half. Open the map with open_error_map."
+            f"{_mention_older(run)}"
         ),
         runs=[_state(run)],
         warnings=run.warnings,
@@ -352,6 +371,14 @@ def get_run(run_id: str | None = None) -> RunReport:
             n_unclustered=summary.n_unclustered,
         ),
         failure_modes=list_modes(store, run_id),
+    )
+
+
+def _mention_older(run: Run) -> str:
+    if "compare_with" not in run.config:
+        return ""
+    return (
+        f" compare_models says what changed since the older model ({run.config['compare_with']})."
     )
 
 
@@ -382,7 +409,7 @@ def open_error_map(run_id: str, ctx: AnyContext) -> Annotated[CallToolResult, Ma
         text += " Call get_run before you say anything about the errors."
     else:
         find_ready_run(store, run_id)
-        text = _describe_map(load_summary(store, run_id), shows_views(ctx))
+        text = _describe_map(load_summary(store, run_id), shows_views(ctx)) + _mention_older(run)
     # The text is in both places because some chat apps give the agent only one of them.
     created_at, seq = divmod(time.time_ns(), 1_000_000)
     stamp = MapStamp(run_id=run_id, created_at=created_at, seq=seq, summary=text)

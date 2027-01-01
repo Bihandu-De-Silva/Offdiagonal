@@ -36,6 +36,28 @@ def split_rows(
     return np.array([group in confirm for group in groups], dtype=np.bool_)
 
 
+def inherit_split(
+    texts: Sequence[str],
+    is_error: Sequence[bool] | NDArray[np.bool_],
+    seed: int,
+    old_texts: Sequence[str],
+    old_confirm: NDArray[np.bool_],
+) -> NDArray[np.bool_]:
+    """Split the rows of a newer model the way they were split for the older one.
+
+    Two models are often wrong about the same rows. With a split of its own, the newer run would
+    show rows that the older run holds back, and test ideas on rows that were seen there. Rows that
+    the older run doesn't have were never seen, so they are split as usual.
+    """
+    known = dict(zip(map(normalise, old_texts), old_confirm.tolist(), strict=True))
+    halves = [known.get(normalise(text)) for text in texts]
+    new = [row for row, half in enumerate(halves) if half is None]
+    split = split_rows([texts[row] for row in new], [bool(is_error[row]) for row in new], seed)
+    for row, half in zip(new, split.tolist(), strict=True):
+        halves[row] = half
+    return np.array(halves, dtype=np.bool_)
+
+
 def normalise(text: str) -> str:
     """Lowercase the text and collapse its whitespace. Texts that then match are duplicates."""
     return " ".join(text.lower().split())

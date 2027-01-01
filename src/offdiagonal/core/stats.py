@@ -12,6 +12,7 @@ from math import sqrt
 from typing import Any, Literal
 
 type Verdict = Literal["supported", "not_supported", "too_few_rows"]
+type ChangeVerdict = Literal["improved", "worse", "no_clear_change", "too_few_rows"]
 
 MIN_ROWS = 20
 ALPHA = 0.05
@@ -64,6 +65,23 @@ def excess_error_p(e1: int, n1: int, e2: int, n2: int) -> float:
     return float(result.pvalue)
 
 
+def change_p(fixed: int, broken: int) -> float:
+    """Return the p-value of McNemar's exact test that two models do equally well on the same rows.
+
+    Rows that both get right, or both get wrong, say nothing about which one is better. Of the
+    others, `fixed` are wrong only in the older model and `broken` only in the newer one. If neither
+    model is better, each of these is a coin flip. Two-sided, because a new model can also be worse.
+    """
+    from scipy.stats import binomtest  # slow to load, see excess_error_p
+
+    if fixed < 0 or broken < 0:
+        raise ValueError("A number of rows can't be negative")
+    if fixed + broken == 0:
+        return 1.0
+    result: Any = binomtest(fixed, fixed + broken, 0.5)
+    return float(result.pvalue)
+
+
 def holm(p_values: Sequence[float]) -> list[float]:
     """Correct p-values for the number of ideas tested, in the order given.
 
@@ -84,6 +102,15 @@ def verdict(n_in: int, p_adjusted: float) -> Verdict:
     if n_in < MIN_ROWS:
         return "too_few_rows"
     return "supported" if p_adjusted < ALPHA else "not_supported"
+
+
+def change_verdict(n_in: int, fixed: int, broken: int, p_adjusted: float) -> ChangeVerdict:
+    """Judge whether a newer model does better or worse on the held-out rows of one idea."""
+    if n_in < MIN_ROWS:
+        return "too_few_rows"
+    if p_adjusted >= ALPHA:
+        return "no_clear_change"
+    return "improved" if fixed > broken else "worse"
 
 
 def _check(errors: int, n: int) -> None:

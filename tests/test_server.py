@@ -6,6 +6,7 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
 import pytest
 from mcp import Client, StdioServerParameters
 from mcp.client.extension import advertise
@@ -67,6 +68,7 @@ async def test_the_host_is_told_which_tools_exist_and_who_may_see_them() -> None
         "select_rows",
         "describe_selection",
         "test_hypothesis",
+        "compare_models",
         "save_failure_mode",
         "export_report",
         "report_host",
@@ -93,7 +95,7 @@ async def test_a_client_that_supports_skills_gets_the_workflow() -> None:
     assert "Test with test_hypothesis" in text
     # Every tool it names exists.
     named = set(re.findall(r"\b(?:[a-z]+_)+[a-z]+\b", SKILL.read_text("utf-8")))
-    assert named - tools == {"test_id", "not_supported"}
+    assert named - tools == {"test_id", "not_supported", "compare_with"}
 
 
 async def test_get_run_describes_a_ready_run(run_id: str) -> None:
@@ -147,7 +149,9 @@ async def test_no_tool_mentions_the_confirm_half(run_id: str) -> None:
     assert "hidden" not in str(results)
 
 
-async def test_map_points_come_in_pages_that_the_host_can_pass_on(save_run: SaveRun) -> None:
+async def test_map_points_come_in_pages_that_the_host_can_pass_on(
+    store: Store, save_run: SaveRun
+) -> None:
     """The largest run allowed, with every value as long as it can get."""
     awkward = "\x00\u202e" + '"' * 100
     rows = [
@@ -155,6 +159,11 @@ async def test_map_points_come_in_pages_that_the_host_can_pass_on(save_run: Save
         for row in range(9_000)
     ]
     run_id = save_run(rows)
+    # With an older model that has none of these rows, which takes the most characters.
+    with store.connect() as connection:
+        connection.execute("UPDATE runs SET config_json = ?", ('{"compare_with": "run_0"}',))
+    none = np.full(len(rows), -1, dtype=np.int8)
+    store.save_arrays(run_id, "pairs", {"old_row": none, "was_error": none})
 
     seen = 0
     cursor: int | None = 0

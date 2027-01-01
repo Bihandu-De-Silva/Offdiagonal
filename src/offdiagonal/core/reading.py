@@ -30,7 +30,11 @@ DELIMITERS = ",;\t|"
 
 FileKind = Literal["csv", "jsonl", "parquet"]
 LoadErrorCode = Literal[
-    "PATH_NOT_ALLOWED", "UNSUPPORTED_FILE", "COLUMNS_MISSING", "NO_ERRORS_FOUND"
+    "PATH_NOT_ALLOWED",
+    "UNSUPPORTED_FILE",
+    "COLUMNS_MISSING",
+    "NO_ERRORS_FOUND",
+    "NOT_COMPARABLE",
 ]
 
 # A text, a number or a yes/no. None is a missing value.

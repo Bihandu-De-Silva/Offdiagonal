@@ -19,13 +19,15 @@ import threading
 import time
 from collections.abc import Iterable, Sequence
 from contextlib import suppress
+from typing import Any
 
 import numpy as np
 
+from offdiagonal.core.compare import PAIRS, pair_rows
 from offdiagonal.core.loading import load_predictions, quote
 from offdiagonal.core.logs import describe_crash, log_to_stderr
 from offdiagonal.core.reading import LoadError
-from offdiagonal.core.split import normalise, split_rows
+from offdiagonal.core.split import inherit_split, normalise, split_rows
 from offdiagonal.core.store import (
     NotFoundError,
     Run,
@@ -197,7 +199,14 @@ def _process(store: Store, run_id: str) -> Run:
     begin("splitting", 0.05)
     texts: list[str] = rows["text"]
     is_error = np.array(rows["y_true"]) != np.array(rows["y_pred"])
-    confirm = split_rows(texts, is_error, seed)
+    if older := config.get("compare_with"):
+        old_rows, old_split = _load_older(store, older)
+        pairs, notes = pair_rows(rows, old_rows)
+        warnings = [*warnings, *notes]
+        store.save_arrays(run_id, PAIRS, {"old_row": pairs.old_row, "was_error": pairs.was_error})
+        confirm = inherit_split(texts, is_error, seed, old_rows["text"], old_split.confirm)
+    else:
+        confirm = split_rows(texts, is_error, seed)
     store.save_split(run_id, Split(seed, confirm))
     if warnings:
         labels = np.array([rows["y_true"], rows["y_pred"]])
@@ -223,6 +232,16 @@ def _process(store: Store, run_id: str) -> Run:
     store.save_rows(run_id, rows)
     logger.info("Done")
     return store.finish_run(run_id, n_rows=len(texts), n_errors=int(is_error.sum()))
+
+
+def _load_older(store: Store, run_id: str) -> tuple[dict[str, list[Any]], Split]:
+    try:
+        store.get_run(run_id)
+        return store.load_rows(run_id), store.load_split(run_id)
+    except (NotFoundError, FileNotFoundError) as error:
+        raise LoadError(
+            "NOT_COMPARABLE", "The run to compare with was deleted in the meantime"
+        ) from error
 
 
 def _hide(labels: Iterable[str], warnings: Sequence[str]) -> list[str]:

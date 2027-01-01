@@ -49,6 +49,7 @@
     { "name": "select_rows", "description": "Select a group without the map" },
     { "name": "describe_selection", "description": "Say what sets the selected rows apart" },
     { "name": "test_hypothesis", "description": "Test an explanation on held-out rows" },
+    { "name": "compare_models", "description": "Say what a newer model fixed and what it broke" },
     { "name": "save_failure_mode", "description": "Keep a pattern under a name" },
     { "name": "export_report", "description": "Write a report to share" },
     { "name": "report_host", "description": "Say what this chat app supports, for finding problems" }

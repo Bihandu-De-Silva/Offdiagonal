@@ -15,6 +15,7 @@ function points(labels: number): Points {
     labels: numbers.map((label) => `label ${label}`),
     n_rows: labels,
     n_errors: labels,
+    change: [],
   };
 }
 
@@ -45,4 +46,17 @@ test("only errors are counted", () => {
   some.error = [1, 0, 0];
   const counts = groupLabels(some, "y_pred").groups.map((group) => group.errors);
   expect(counts).toEqual([0, 1, 0]);
+});
+
+test("changes since the older model are counted, and only the fixed ones are rings", () => {
+  const some = { ...points(6), change: [0, 1, 1, 2, -1, 2] };
+  const { groups, groupOf } = groupLabels(some, "change");
+  expect(groups.map(({ name, errors, isRing }) => [name, errors, isRing ?? false])).toEqual([
+    ["still wrong", 1, false],
+    ["newly wrong", 2, false],
+    ["fixed", 2, true],
+  ]);
+  expect(groupOf(1)).toBe(1);
+  some.change[4] = 3;
+  expect(groupLabels(some, "change").groups.at(-1)?.name).toBe("wrong, not in the older run");
 });

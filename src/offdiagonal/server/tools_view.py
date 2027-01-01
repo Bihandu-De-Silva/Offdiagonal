@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel, ConfigDict, Field
 
+from offdiagonal.core.compare import load_pairs
 from offdiagonal.core.points import POINT_COLUMNS, choose_points
 from offdiagonal.core.store import NotFoundError
 from offdiagonal.server.errors import find_ready_run, open_store, tool_error
@@ -69,6 +70,10 @@ class MapPoints(BaseModel):
     n_rows: int = Field(description="Size of the explore half, including rows not sent")
     n_errors: int
     next_cursor: int | None
+    was_error: list[int] = Field(
+        description="1 if the older model was wrong, 0 if it was right, -1 if it has no such row. "
+        "Empty if there is no older model"
+    )
 
 
 def get_map_points(
@@ -76,7 +81,7 @@ def get_map_points(
 ) -> Annotated[CallToolResult, MapPoints]:
     """Get points to draw: every error first, then a random sample of the correct rows."""
     store = open_store()
-    find_ready_run(store, run_id)
+    run = find_ready_run(store, run_id)
     split = store.load_split(run_id)
     points = MapPoints.model_validate(
         choose_points(
@@ -85,6 +90,7 @@ def get_map_points(
             split.confirm,
             split.seed,
             cursor,
+            load_pairs(store, run).was_error if "compare_with" in run.config else None,
         )
     )
     # Returning the model itself would send the points twice, because the SDK repeats

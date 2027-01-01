@@ -11,7 +11,8 @@
     "labels": ["billing", "returns"],
     "n_rows": 1000,
     "n_errors": 140,
-    "next_cursor": null
+    "next_cursor": null,
+    "was_error": []
   },
   "save_selection": {
     "selection_id": "sel_00000000000000aa",

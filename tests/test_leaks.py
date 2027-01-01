@@ -68,6 +68,7 @@ def write_file(path: Path) -> None:
 class Setting:
     store: Store
     run_id: str
+    second: str
     folder: Path
     held_out: set[int]
     inputs: dict[str, list[Any]] = field(default_factory=dict[str, list[Any]])
@@ -98,13 +99,23 @@ def setting(tmp_path_factory: pytest.TempPathFactory) -> Generator[Setting]:
             assert time.monotonic() < deadline, "The worker took too long"
             time.sleep(0.1)
         assert run.status == "ready", run.error_message
+        # The same rows again, as another model's: it must hold back the same half.
+        second = tools_model.load_predictions(
+            str(files / "marked.csv"), compare_with=run.run_id
+        ).run_id
+        while store.get_run(second).status in ("queued", "running"):
+            assert time.monotonic() < deadline, "The worker took too long"
+            time.sleep(0.1)
+        assert store.get_run(second).status == "ready", store.get_run(second).error_message
 
         def start_nothing(*_: object) -> None:
             pass
 
         patch.setattr(runs, "_start_worker", start_nothing)  # for the files loaded from here on
         confirm = store.load_split(run.run_id).confirm
-        setting = Setting(store, run.run_id, files, set(np.flatnonzero(confirm).tolist()))
+        assert store.load_split(second).confirm.tolist() == confirm.tolist()
+        held_out = set(np.flatnonzero(confirm).tolist())
+        setting = Setting(store, run.run_id, second, files, held_out)
         setting.inputs = make_inputs(setting)
         yield setting
 
@@ -138,7 +149,7 @@ def make_inputs(setting: Setting) -> dict[str, list[Any]]:
     modes = [store.save_failure_mode(run_id, test.test_id, "Lonely", "", "low", "proposed")]
 
     return {
-        "run_id": [run_id, broken, failed, "run_0000000000000000", "../.."],
+        "run_id": [run_id, setting.second, broken, failed, "run_0000000000000000", "../.."],
         "selection_id": [None, *(item.selection_id for item in selections), "latest", "sel_1"],
         "region": [*regions, {"kind": "everything"}],
         "rule": [
@@ -164,6 +175,7 @@ def make_inputs(setting: Setting) -> dict[str, list[Any]]:
             *(str(setting.folder / name) for name in ("marked.csv", "broken.csv", "absent.csv")),
             str(store.run_folder(run_id) / "rows.parquet"),
         ],
+        "compare_with": [None, run_id, broken],
         "columns": [None, {"y_true": "note"}, {"text": "nothing"}],
     }
 

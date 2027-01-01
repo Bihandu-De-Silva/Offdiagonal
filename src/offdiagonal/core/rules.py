@@ -120,7 +120,7 @@ def parse_rule(
     conditions = _conditions(rule)
     if len(conditions) > MAX_CONDITIONS:
         raise _too_many()
-    fields = {condition.field for condition in conditions}
+    fields = fields_used(rule)
     if telling := sorted(field for field in fields if links.get(field) == "errors"):
         raise InvalidRuleError(
             f"A rule can't use {telling[0]!r}, because its values line up exactly with right and "
@@ -230,6 +230,10 @@ def _describe_fields(kinds: Mapping[str, Kind]) -> str:
             parts.append(f"{label} ({', '.join(operators)}): {', '.join(names)}")
     more = f" There are {len(kinds) - len(shown)} more." if len(kinds) > len(shown) else ""
     return f"The valid fields and their operators are: {'; '.join(parts)}.{more}"
+
+
+def fields_used(rule: Rule) -> set[str]:
+    return {condition.field for condition in _conditions(rule)}
 
 
 def _conditions(rule: Rule | Member) -> list[Condition]:
