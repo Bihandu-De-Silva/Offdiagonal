@@ -287,8 +287,9 @@ def test_an_image_is_found_only_inside_the_allowed_folders(
     assert find_allowed_image("link.png", folder, roots) is None
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such files")
 def test_a_pipe_does_not_stop_the_work(folder: Path) -> None:
+    if sys.platform == "win32":  # written like this, the type checker understands it too
+        pytest.skip("Windows has no such files")
     os.mkfifo(folder / "pipe.png")
     assert find_allowed_image("pipe.png", folder, [folder.resolve()]) is None
 
