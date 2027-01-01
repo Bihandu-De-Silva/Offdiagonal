@@ -1,5 +1,6 @@
 {
   "seed": 0,
+  "embedder": "tfidf",
   "rows_per_dataset": 3000,
   "error_rate_elsewhere": 0.1,
   "ideas_per_search": 3,

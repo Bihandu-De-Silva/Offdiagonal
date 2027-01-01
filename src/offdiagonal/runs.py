@@ -10,6 +10,7 @@ import sys
 import threading
 from importlib.metadata import version
 
+from offdiagonal.core.models import MODELS, chosen_embedder
 from offdiagonal.core.reading import whole_number_setting
 from offdiagonal.core.store import WORKER_LOG, JsonObject, NotFoundError, Run, RunEndedError, Store
 
@@ -19,11 +20,17 @@ logger = logging.getLogger(__name__)
 
 
 def run_config(seed: int = 0) -> JsonObject:
-    """The settings that decide what a run looks like. The same data and settings give one run."""
+    """The settings that decide what a run looks like. The same data and settings give one run.
+
+    Raises LoadError if the chosen embedder can't be used.
+    """
+    embedder = chosen_embedder()
     # A different version of any of these can draw a different map.
     packages = ("offdiagonal", "scikit-learn", "umap-learn")
     versions = {package: version(package) for package in packages}
-    return {"seed": seed, "embedder": "tfidf", "versions": versions}
+    if embedder in MODELS:
+        versions |= {"model2vec": version("model2vec"), embedder: MODELS[embedder].revision}
+    return {"seed": seed, "embedder": embedder, "versions": versions}
 
 
 def start_next(store: Store) -> None:

@@ -45,7 +45,7 @@ def test_core_never_imports_mcp() -> None:
 def test_starting_the_server_does_not_load_the_slow_libraries() -> None:
     script = (
         "import sys, offdiagonal.server.app, offdiagonal.demo, offdiagonal.worker;"
-        "assert not {'umap', 'numba', 'sklearn'} & set(sys.modules)"
+        "assert not {'umap', 'numba', 'sklearn', 'model2vec', 'huggingface_hub'} & set(sys.modules)"
     )
     subprocess.run([sys.executable, "-c", script], check=True, timeout=60)  # noqa: S603
 
@@ -73,3 +73,16 @@ def test_only_clustering_can_reach_numba() -> None:
     ]
     users = [name for name, text in sources.items() if "offdiagonal.core.spanning" in text]
     assert users == ["core/cluster.py"]
+
+
+def test_only_embedding_reads_a_model_and_only_get_model_can_download_one() -> None:
+    sources = {
+        path.relative_to(PACKAGE).as_posix(): path.read_text("utf-8")
+        for path in PACKAGE.rglob("*.py")
+    }
+    imports = {name: imported_modules(text) for name, text in sources.items()}
+    assert [name for name in sources if "model2vec" in imports[name]] == ["core/embed.py"]
+    assert [name for name in sources if "huggingface_hub" in imports[name]] == ["core/models.py"]
+    users = [name for name, text in sources.items() if "import MODELS, SETTING, download" in text]
+    assert users == ["cli.py"]
+    assert [name for name, text in sources.items() if "download(name)" in text] == ["cli.py"]

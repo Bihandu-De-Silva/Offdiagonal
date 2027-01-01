@@ -174,6 +174,7 @@ def _process(store: Store, run_id: str) -> Run:
     # Slow to import, so only here: the watcher and the server load this module too.
     from offdiagonal.core.cluster import UNCLUSTERED, cluster_rows, name_clusters
     from offdiagonal.core.embed import embed
+    from offdiagonal.core.models import TFIDF
     from offdiagonal.core.project import MAP_MAX, project
 
     def begin(stage: str, progress: float) -> None:
@@ -209,7 +210,7 @@ def _process(store: Store, run_id: str) -> Run:
         clusters = np.full(len(texts), UNCLUSTERED, dtype=np.int32)
     else:
         begin("embedding", 0.1)
-        vectors = embed(texts, seed)
+        vectors = embed(texts, seed, config.get("embedder", TFIDF))
         begin("clustering", 0.2)
         clusters = cluster_rows(vectors)
         begin("drawing the map", 0.3)

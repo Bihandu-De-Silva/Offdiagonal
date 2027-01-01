@@ -25,6 +25,10 @@ offdiagonal = "offdiagonal.cli:main"
 [project.urls]
 Repository = "https://github.com/Bihandu-De-Silva/Offdiagonal"
 
+[project.optional-dependencies]
+# Grouping by meaning. The exact version, because another one could draw a different map.
+semantic = ["model2vec==0.13.0"]
+
 [build-system]
 requires = ["hatchling>=1.33,<2"]
 build-backend = "hatchling.build"
@@ -43,6 +47,7 @@ packages = ["src/offdiagonal"]
 dev = [
     "hypothesis",
     "markdown-it-py[linkify]>=4.4.0",
+    "model2vec==0.13.0", # as in the extra "semantic", so that its tests always run
     "pyright",
     "pytest",
     "ruff",

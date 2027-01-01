@@ -1,0 +1,72 @@
+{
+  "sets_of_texts": 40,
+  "tfidf": {
+    "kinds_together": {
+      "share": 0.6467,
+      "interval_95": [
+        0.6192,
+        0.6732
+      ]
+    },
+    "planted_kind_reached": {
+      "share": 0.64,
+      "interval_95": [
+        0.5918,
+        0.6855
+      ]
+    },
+    "planted_kind_found": {
+      "share": 0.4725,
+      "interval_95": [
+        0.4241,
+        0.5215
+      ]
+    }
+  },
+  "blink-8M": {
+    "kinds_together": {
+      "share": 0.6992,
+      "interval_95": [
+        0.6726,
+        0.7244
+      ]
+    },
+    "planted_kind_reached": {
+      "share": 0.695,
+      "interval_95": [
+        0.6482,
+        0.7381
+      ]
+    },
+    "planted_kind_found": {
+      "share": 0.45,
+      "interval_95": [
+        0.402,
+        0.499
+      ]
+    }
+  },
+  "blink-multilingual-64M": {
+    "kinds_together": {
+      "share": 0.675,
+      "interval_95": [
+        0.648,
+        0.7009
+      ]
+    },
+    "planted_kind_reached": {
+      "share": 0.715,
+      "interval_95": [
+        0.6689,
+        0.757
+      ]
+    },
+    "planted_kind_found": {
+      "share": 0.4425,
+      "interval_95": [
+        0.3946,
+        0.4915
+      ]
+    }
+  }
+}

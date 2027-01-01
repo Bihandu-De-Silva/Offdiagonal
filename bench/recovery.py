@@ -13,7 +13,8 @@ Two questions are asked of each dataset, with the same code that the tools use:
   those. It stands in for a user and an agent, who may do better or worse.
 
 Run it with `uv run python bench/recovery.py`, and add `--save` to replace the numbers in
-`bench/results/`. The same seed always gives the same numbers on the same versions of the
+`bench/results/`. `--embedder` tries a language model instead of TF-IDF, after
+`offdiagonal get-model`. The same seed always gives the same numbers on the same versions of the
 libraries.
 """
 
@@ -24,7 +25,7 @@ import random
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
-from functools import partial
+from functools import cache, partial
 from itertools import product
 from multiprocessing import get_context
 from pathlib import Path
@@ -33,11 +34,13 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from offdiagonal.core import embed as embedding
 from offdiagonal.core.cluster import cluster_rows
 from offdiagonal.core.contrast import Difference, find_differences
 from offdiagonal.core.embed import embed
 from offdiagonal.core.features import Rows, field_kinds, find_links, numeric_values
 from offdiagonal.core.hypothesis import Counts, count_held_out, judge
+from offdiagonal.core.models import MODELS, TFIDF
 from offdiagonal.core.rules import Mask, matching_rows, parse_rule, rule_sha256
 from offdiagonal.core.split import split_rows
 from offdiagonal.core.stats import wilson
@@ -87,7 +90,7 @@ class Outcome:
     search_false_alarm: bool
 
 
-def write_tickets(size: int, seed: int) -> Tickets:
+def write_tickets(size: int, seed: int, embedder: str = TFIDF) -> Tickets:
     rng = random.Random(f"{seed}/{size}/recovery")  # noqa: S311 - repeatable, not secret
     plan = [(spec.name, spec.write, size) for spec in SPECIAL_GROUPS]
     plan.append((ORDINARY, _ordinary, ROWS - size * len(SPECIAL_GROUPS)))
@@ -110,7 +113,7 @@ def write_tickets(size: int, seed: int) -> Tickets:
         texts,
         y_true,
         y_wrong,
-        cluster_rows(embed(texts, seed)),
+        cluster_rows(embed(texts, seed, embedder)),
         {
             spec.name: matching_rows(parse_rule(spec.rule, field_kinds(rows)), rows)
             for spec in SPECIAL_GROUPS
@@ -156,7 +159,7 @@ def try_dataset(
         planted=planted,
         test_found=planted in test_supported,
         test_false_alarm=bool(test_supported - {planted}),
-        search_found=any(_overlap(idea, target) >= SAME for idea in held_up),
+        search_found=any(overlap(idea, target) >= SAME for idea in held_up),
         # We set each row's chance of being wrong, so we know which rules are really true.
         search_false_alarm=any(chance[idea].mean() <= chance[~idea].mean() for idea in held_up),
     )
@@ -175,8 +178,8 @@ def _can_test(counts: Counts) -> bool:
     return counts.n_in > 0 and counts.n_out > 0
 
 
-def search(rows: Rows, clusters: NDArray[np.int32], confirm: Mask, is_error: Mask) -> list[Mask]:
-    """Suggest ideas from the explore half only, without knowing what was planted."""
+def rank_clusters(clusters: NDArray[np.int32], confirm: Mask, is_error: Mask) -> list[int]:
+    """All clusters, those that look worst on the explore half first."""
     explore = ~confirm
     looks: list[tuple[float, int]] = []
     for cluster in range(int(clusters.max()) + 1):
@@ -188,12 +191,17 @@ def search(rows: Rows, clusters: NDArray[np.int32], confirm: Mask, is_error: Mas
             int((outside & is_error).sum()),
         )
         looks.append((counts.p_value, cluster))
+    return [cluster for _, cluster in sorted(looks)]
 
+
+def search(rows: Rows, clusters: NDArray[np.int32], confirm: Mask, is_error: Mask) -> list[Mask]:
+    """Suggest ideas from the explore half only, without knowing what was planted."""
+    explore = ~confirm
     places: list[int] = np.flatnonzero(explore).tolist()
     explore_rows = {name: [values[row] for row in places] for name, values in rows.items()}
     kinds, links = field_kinds(rows), find_links(explore_rows)
     ideas: dict[str, Mask] = {}
-    for _, cluster in sorted(looks):
+    for cluster in rank_clusters(clusters, confirm, is_error):
         inside = explore & (clusters == cluster)
         differences = find_differences(rows, inside, explore & ~inside)
         if differences:
@@ -223,28 +231,34 @@ def write_rule(difference: Difference, rows: Rows, explore: Mask) -> dict[str, A
     return {"field": field, "op": "gte" if more else "lte", "value": edge}
 
 
-def _overlap(first: Mask, second: Mask) -> float:
+def overlap(first: Mask, second: Mask) -> float:
     return float((first & second).sum() / max((first | second).sum(), 1))
 
 
-def try_texts(seed: int, size: int, number: int) -> list[Outcome]:
+def keep_models() -> None:
+    """Load a language model once per process, and not again for each set of texts."""
+    embedding.load_model = cache(embedding.load_model)
+
+
+def try_texts(seed: int, embedder: str, size: int, number: int) -> list[Outcome]:
     """All datasets that share one set of texts, which is what takes the time to prepare."""
     dataset_seed = seed * 1_000_000 + number
-    tickets = write_tickets(size, dataset_seed)
+    tickets = write_tickets(size, dataset_seed, embedder)
     plans = [(None, BASE_ERROR_RATE), *product((spec.name for spec in PATTERNS), ERROR_RATES)]
     return [try_dataset(tickets, planted, rate, size, dataset_seed) for planted, rate in plans]
 
 
-def measure(texts: int, seed: int) -> dict[str, Any]:
+def measure(texts: int, seed: int, embedder: str = TFIDF) -> dict[str, Any]:
     """Try every size and strength on `texts` sets of texts for each size."""
     jobs = list(product(GROUP_SIZES, range(texts)))
     # One thread each: the processes already keep every core busy.
     os.environ |= {"OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"}
-    with ProcessPoolExecutor(mp_context=get_context("spawn")) as pool:
-        found = pool.map(partial(try_texts, seed), *zip(*jobs, strict=True), chunksize=1)
+    with ProcessPoolExecutor(mp_context=get_context("spawn"), initializer=keep_models) as pool:
+        found = pool.map(partial(try_texts, seed, embedder), *zip(*jobs, strict=True), chunksize=1)
         outcomes = [outcome for batch in found for outcome in batch]
     return {
         "seed": seed,
+        "embedder": embedder,
         "rows_per_dataset": ROWS,
         "error_rate_elsewhere": BASE_ERROR_RATE,
         "ideas_per_search": IDEAS,
@@ -269,13 +283,13 @@ def _summarise(size: int, rate: float, outcomes: Sequence[Outcome]) -> dict[str,
     return {
         "rows_of_the_pattern": size,
         "error_rate": rate,
-        "test_supports": _share([o.test_found for o in outcomes]),
+        "test_supports": share([o.test_found for o in outcomes]),
         "test_supports_by_kind": {
-            kind: _share([o.test_found for o in some])["share"] for kind, some in kinds.items()
+            kind: share([o.test_found for o in some])["share"] for kind, some in kinds.items()
         },
-        "search_finds": _share([o.search_found for o in outcomes]),
+        "search_finds": share([o.search_found for o in outcomes]),
         "search_finds_by_kind": {
-            kind: _share([o.search_found for o in some])["share"] for kind, some in kinds.items()
+            kind: share([o.search_found for o in some])["share"] for kind, some in kinds.items()
         },
         **_false_alarms(outcomes),
     }
@@ -284,12 +298,12 @@ def _summarise(size: int, rate: float, outcomes: Sequence[Outcome]) -> dict[str,
 def _false_alarms(outcomes: Sequence[Outcome]) -> dict[str, Any]:
     return {
         "datasets": len(outcomes),
-        "test_false_alarms": _share([o.test_false_alarm for o in outcomes]),
-        "search_false_alarms": _share([o.search_false_alarm for o in outcomes]),
+        "test_false_alarms": share([o.test_false_alarm for o in outcomes]),
+        "search_false_alarms": share([o.search_false_alarm for o in outcomes]),
     }
 
 
-def _share(answers: Sequence[bool]) -> dict[str, Any]:
+def share(answers: Sequence[bool]) -> dict[str, Any]:
     low, high = wilson(sum(answers), len(answers))
     return {
         "share": round(sum(answers) / len(answers), 4),
@@ -330,13 +344,15 @@ def tables(results: dict[str, Any]) -> str:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Measure how often real patterns are found.")
-    parser.add_argument("--texts", type=int, default=200, help="sets of texts for each size")
+    parser.add_argument("--texts", type=int, default=100, help="sets of texts for each size")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--embedder", choices=[TFIDF, *MODELS], default=TFIDF)
     parser.add_argument("--save", action="store_true", help="replace the file in bench/results")
     options = parser.parse_args()
-    results = measure(options.texts, options.seed)
+    results = measure(options.texts, options.seed, options.embedder)
     print(tables(results))
     if options.save:
         RESULTS.mkdir(exist_ok=True)
         numbers = json.dumps(results, indent=2) + "\n"
-        (RESULTS / "recovery.json").write_text(numbers, "utf-8", newline="\n")
+        name = "recovery" if options.embedder == TFIDF else f"recovery-{options.embedder}"
+        (RESULTS / f"{name}.json").write_text(numbers, "utf-8", newline="\n")

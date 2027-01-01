@@ -27,6 +27,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="folders the server may open files in, instead of the ones in OFFDIAGONAL_ROOTS",
     )
     commands.add_parser("demo", help="build a run from made-up support tickets, to try things out")
+    model = commands.add_parser("get-model", help="download a model that groups texts by meaning")
+    model.add_argument("name", help="blink-8M for English, or blink-multilingual-64M")
     runs = commands.add_parser("runs", help="list the saved runs, or delete one")
     actions = runs.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="show every run, newest first")
@@ -46,6 +48,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if arguments.command == "demo":
         return _demo()
+    if arguments.command == "get-model":
+        return _get_model(arguments.name)
     if arguments.command == "runs":
         return _list_runs() if arguments.action == "list" else _delete_run(arguments.run_id)
     parser.print_help()
@@ -96,13 +100,41 @@ def _delete_run(run_id: str) -> int:
     return 0
 
 
+def _get_model(name: str) -> int:
+    from offdiagonal.core.models import MODELS, SETTING, download
+
+    if name not in MODELS:
+        sys.stderr.write(f"There is no such model. Choose one of: {', '.join(MODELS)}.\n")
+        return 1
+    model = MODELS[name]
+    sys.stdout.write(f"Getting {name} ({model.megabytes} MB) from huggingface.co.\n")
+    sys.stdout.flush()
+    try:
+        folder = download(name)
+    except ImportError:
+        sys.stderr.write("Install the optional part first: offdiagonal[semantic]\n")
+        return 1
+    except Exception as error:  # the network, the disk, or files that were tampered with
+        sys.stderr.write(f"The model could not be downloaded: {error}\n")
+        return 1
+    sys.stdout.write(
+        f"Saved in {folder}\nIt is for {model.languages}. To use it, set {SETTING} to {name}.\n"
+    )
+    return 0
+
+
 def _demo() -> int:
+    from offdiagonal.core.reading import LoadError
     from offdiagonal.core.store import WORKER_LOG, Store
     from offdiagonal.demo import queue_demo_run
     from offdiagonal.runs import describe_progress, start_next
 
     store = Store()
-    run = queue_demo_run(store)
+    try:
+        run = queue_demo_run(store)
+    except LoadError as error:  # a setting that can't be used
+        sys.stderr.write(f"{error}\n")
+        return 1
     if run.status == "ready":
         sys.stdout.write("The demo run already exists.\n")
     else:

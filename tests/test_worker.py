@@ -173,7 +173,7 @@ def test_identical_texts_share_one_spot(tmp_path: Path, texts: list[str]) -> Non
 def test_a_failure_is_recorded_without_quoting_any_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fail(texts: list[str], seed: int) -> None:
+    def fail(texts: list[str], seed: int, embedder: str) -> None:
         raise ValueError(f"could not handle {texts[0]}")
 
     monkeypatch.setattr("offdiagonal.core.embed.embed", fail)
