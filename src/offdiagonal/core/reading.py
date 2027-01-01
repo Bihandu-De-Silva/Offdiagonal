@@ -27,14 +27,19 @@ UNPACKED_FACTOR = 5  # a compressed file may unpack to this many times the size 
 DELIMITERS = ",;\t|"
 
 FileKind = Literal["csv", "jsonl", "parquet"]
-LoadErrorCode = Literal["UNSUPPORTED_FILE", "COLUMNS_MISSING", "NO_ERRORS_FOUND"]
+LoadErrorCode = Literal[
+    "PATH_NOT_ALLOWED", "UNSUPPORTED_FILE", "COLUMNS_MISSING", "NO_ERRORS_FOUND"
+]
 
 # A text, a number or a yes/no. None is a missing value.
 type Value = str | int | float | bool | None
 
 
 class LoadError(ValueError):
-    """The file can't be used. The message says what to do, and never quotes a row or a path."""
+    """The file can't be used. The message says what to do.
+
+    It never quotes a row or the file's path. PATH_NOT_ALLOWED does name the allowed folders.
+    """
 
     def __init__(self, code: LoadErrorCode, message: str) -> None:
         super().__init__(message)

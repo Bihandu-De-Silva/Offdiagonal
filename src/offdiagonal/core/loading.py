@@ -84,12 +84,10 @@ def load_predictions(
 ) -> Predictions:
     """Read a file of predictions. `columns` maps our names to the file's, such as text: message.
 
-    Raises only LoadError. The caller decides which folders may be read (issue 18).
+    Raises only LoadError. Paths from the agent must go through find_allowed_file first.
     """
     limits = limits or Limits.from_environment()
-    kind = KINDS.get(path.suffix.lower())
-    if kind is None:
-        raise unsupported("Only .csv, .jsonl and .parquet files can be loaded.")
+    kind = kind_of(path)
     data = _read_bytes(path, limits)
     table = read_table(data, kind, limits)
     warnings = list(table.warnings)
@@ -101,6 +99,13 @@ def load_predictions(
     return Predictions(
         rows, hashlib.sha256(data).hexdigest(), n_errors, dict(chosen), tuple(warnings)
     )
+
+
+def kind_of(path: Path) -> FileKind:
+    kind = KINDS.get(path.suffix.lower())
+    if kind is None:
+        raise unsupported("Only .csv, .jsonl and .parquet files can be loaded.")
+    return kind
 
 
 def _read_bytes(path: Path, limits: Limits) -> bytes:

@@ -1,7 +1,7 @@
 """Puts the MCP server together: which tools exist, who sees them, and the view.
 
-The SDK sends logs, and anything printed by accident, to stderr. Stdout carries only protocol
-messages.
+The SDK sends anything printed by accident to stderr, and core/logs.py sends logs there. Stdout
+carries only protocol messages.
 """
 
 from pathlib import Path
@@ -52,7 +52,13 @@ apps.tool(resource_uri=VIEW_URI, visibility=["app"], annotations=READ_ONLY)(
 )
 apps.tool(resource_uri=VIEW_URI, visibility=["app"])(tools_view.save_selection)
 
-mcp = MCPServer("offdiagonal", version=__version__, instructions=INSTRUCTIONS, extensions=[apps])
+mcp = MCPServer(
+    "offdiagonal",
+    version=__version__,
+    instructions=INSTRUCTIONS,
+    extensions=[apps],
+    log_level=None,  # its own logs would show full paths: see core/logs.py
+)
 mcp.tool(annotations=READ_ONLY)(tools_model.get_run)
 mcp.tool(annotations=READ_ONLY)(tools_model.describe_selection)
 mcp.tool()(tools_model.save_failure_mode)

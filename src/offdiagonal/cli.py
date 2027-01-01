@@ -19,8 +19,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
 
     if arguments.command == "serve":
+        from offdiagonal.core.logs import log_to_stderr
         from offdiagonal.server.app import mcp  # slow to import, so only when serving
 
+        log_to_stderr()
         mcp.run()
         return 0
     if arguments.command == "demo":
