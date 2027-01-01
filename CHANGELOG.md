@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org/). Before 1.0, a minor version may change how things work.
 
+## 1.0.0 (not released yet)
+
+Evidence, speed, safety and accessibility.
+
+### Added
+
+- `bench/recovery.py` measures how often real patterns are found. The README says where the method fails.
+
 ## 0.3.0 (not released yet)
 
 The workflow from a first look to a report you can share.

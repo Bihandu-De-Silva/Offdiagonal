@@ -1,0 +1,802 @@
+{
+  "seed": 0,
+  "rows_per_dataset": 3000,
+  "error_rate_elsewhere": 0.1,
+  "ideas_per_search": 3,
+  "nothing_planted": [
+    {
+      "rows_of_each_kind": 30,
+      "datasets": 100,
+      "test_false_alarms": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.037
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.05,
+        "interval_95": [
+          0.0215,
+          0.1118
+        ]
+      }
+    },
+    {
+      "rows_of_each_kind": 60,
+      "datasets": 100,
+      "test_false_alarms": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.037
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.03,
+        "interval_95": [
+          0.0103,
+          0.0845
+        ]
+      }
+    },
+    {
+      "rows_of_each_kind": 120,
+      "datasets": 100,
+      "test_false_alarms": {
+        "share": 0.03,
+        "interval_95": [
+          0.0103,
+          0.0845
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.06,
+        "interval_95": [
+          0.0278,
+          0.1248
+        ]
+      }
+    },
+    {
+      "rows_of_each_kind": 240,
+      "datasets": 100,
+      "test_false_alarms": {
+        "share": 0.03,
+        "interval_95": [
+          0.0103,
+          0.0845
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.03,
+        "interval_95": [
+          0.0103,
+          0.0845
+        ]
+      }
+    }
+  ],
+  "planted": [
+    {
+      "rows_of_the_pattern": 30,
+      "error_rate": 0.15,
+      "test_supports": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.0095
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.0,
+        "quoted_ticket": 0.0,
+        "error_log": 0.0,
+        "call_transcript": 0.0
+      },
+      "search_finds": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.0095
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.0,
+        "quoted_ticket": 0.0,
+        "error_log": 0.0,
+        "call_transcript": 0.0
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.0095
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.015,
+        "interval_95": [
+          0.0069,
+          0.0323
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 30,
+      "error_rate": 0.2,
+      "test_supports": {
+        "share": 0.005,
+        "interval_95": [
+          0.0014,
+          0.018
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.02,
+        "quoted_ticket": 0.0,
+        "error_log": 0.0,
+        "call_transcript": 0.0
+      },
+      "search_finds": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.0095
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.0,
+        "quoted_ticket": 0.0,
+        "error_log": 0.0,
+        "call_transcript": 0.0
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.0095
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.01,
+        "interval_95": [
+          0.0039,
+          0.0254
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 30,
+      "error_rate": 0.3,
+      "test_supports": {
+        "share": 0.03,
+        "interval_95": [
+          0.0172,
+          0.0517
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.02,
+        "quoted_ticket": 0.04,
+        "error_log": 0.05,
+        "call_transcript": 0.01
+      },
+      "search_finds": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.0095
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.0,
+        "quoted_ticket": 0.0,
+        "error_log": 0.0,
+        "call_transcript": 0.0
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.0095
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.025,
+        "interval_95": [
+          0.0136,
+          0.0454
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 30,
+      "error_rate": 0.45,
+      "test_supports": {
+        "share": 0.05,
+        "interval_95": [
+          0.0326,
+          0.076
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.1,
+        "quoted_ticket": 0.02,
+        "error_log": 0.05,
+        "call_transcript": 0.03
+      },
+      "search_finds": {
+        "share": 0.0075,
+        "interval_95": [
+          0.0026,
+          0.0218
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.0,
+        "quoted_ticket": 0.0,
+        "error_log": 0.01,
+        "call_transcript": 0.02
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.0095
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.0075,
+        "interval_95": [
+          0.0026,
+          0.0218
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 60,
+      "error_rate": 0.15,
+      "test_supports": {
+        "share": 0.0525,
+        "interval_95": [
+          0.0346,
+          0.0789
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.09,
+        "quoted_ticket": 0.04,
+        "error_log": 0.04,
+        "call_transcript": 0.04
+      },
+      "search_finds": {
+        "share": 0.0075,
+        "interval_95": [
+          0.0026,
+          0.0218
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.0,
+        "quoted_ticket": 0.0,
+        "error_log": 0.02,
+        "call_transcript": 0.01
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.01,
+        "interval_95": [
+          0.0039,
+          0.0254
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.0125,
+        "interval_95": [
+          0.0054,
+          0.0289
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 60,
+      "error_rate": 0.2,
+      "test_supports": {
+        "share": 0.195,
+        "interval_95": [
+          0.1592,
+          0.2367
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.2,
+        "quoted_ticket": 0.18,
+        "error_log": 0.13,
+        "call_transcript": 0.27
+      },
+      "search_finds": {
+        "share": 0.0825,
+        "interval_95": [
+          0.0593,
+          0.1136
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.0,
+        "quoted_ticket": 0.03,
+        "error_log": 0.09,
+        "call_transcript": 0.21
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.015,
+        "interval_95": [
+          0.0069,
+          0.0323
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.015,
+        "interval_95": [
+          0.0069,
+          0.0323
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 60,
+      "error_rate": 0.3,
+      "test_supports": {
+        "share": 0.61,
+        "interval_95": [
+          0.5614,
+          0.6565
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.59,
+        "quoted_ticket": 0.59,
+        "error_log": 0.62,
+        "call_transcript": 0.64
+      },
+      "search_finds": {
+        "share": 0.3275,
+        "interval_95": [
+          0.2833,
+          0.3749
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.0,
+        "quoted_ticket": 0.1,
+        "error_log": 0.55,
+        "call_transcript": 0.66
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.0275,
+        "interval_95": [
+          0.0154,
+          0.0486
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.005,
+        "interval_95": [
+          0.0014,
+          0.018
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 60,
+      "error_rate": 0.45,
+      "test_supports": {
+        "share": 0.985,
+        "interval_95": [
+          0.9677,
+          0.9931
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.98,
+        "quoted_ticket": 0.98,
+        "error_log": 0.99,
+        "call_transcript": 0.99
+      },
+      "search_finds": {
+        "share": 0.555,
+        "interval_95": [
+          0.506,
+          0.6029
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.0,
+        "quoted_ticket": 0.25,
+        "error_log": 0.98,
+        "call_transcript": 0.99
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.01,
+        "interval_95": [
+          0.0039,
+          0.0254
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.0075,
+        "interval_95": [
+          0.0026,
+          0.0218
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 120,
+      "error_rate": 0.15,
+      "test_supports": {
+        "share": 0.0975,
+        "interval_95": [
+          0.0721,
+          0.1305
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.09,
+        "quoted_ticket": 0.15,
+        "error_log": 0.08,
+        "call_transcript": 0.07
+      },
+      "search_finds": {
+        "share": 0.0325,
+        "interval_95": [
+          0.0191,
+          0.0548
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.0,
+        "quoted_ticket": 0.01,
+        "error_log": 0.06,
+        "call_transcript": 0.06
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.0225,
+        "interval_95": [
+          0.0119,
+          0.0422
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.0125,
+        "interval_95": [
+          0.0054,
+          0.0289
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 120,
+      "error_rate": 0.2,
+      "test_supports": {
+        "share": 0.365,
+        "interval_95": [
+          0.3193,
+          0.4133
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.36,
+        "quoted_ticket": 0.27,
+        "error_log": 0.4,
+        "call_transcript": 0.43
+      },
+      "search_finds": {
+        "share": 0.21,
+        "interval_95": [
+          0.1729,
+          0.2526
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.01,
+        "quoted_ticket": 0.06,
+        "error_log": 0.37,
+        "call_transcript": 0.4
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.0125,
+        "interval_95": [
+          0.0054,
+          0.0289
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.0075,
+        "interval_95": [
+          0.0026,
+          0.0218
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 120,
+      "error_rate": 0.3,
+      "test_supports": {
+        "share": 0.9175,
+        "interval_95": [
+          0.8864,
+          0.9407
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.94,
+        "quoted_ticket": 0.86,
+        "error_log": 0.96,
+        "call_transcript": 0.91
+      },
+      "search_finds": {
+        "share": 0.52,
+        "interval_95": [
+          0.4711,
+          0.5685
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.0,
+        "quoted_ticket": 0.19,
+        "error_log": 0.95,
+        "call_transcript": 0.94
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.015,
+        "interval_95": [
+          0.0069,
+          0.0323
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.0125,
+        "interval_95": [
+          0.0054,
+          0.0289
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 120,
+      "error_rate": 0.45,
+      "test_supports": {
+        "share": 1.0,
+        "interval_95": [
+          0.9905,
+          1.0
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 1.0,
+        "quoted_ticket": 1.0,
+        "error_log": 1.0,
+        "call_transcript": 1.0
+      },
+      "search_finds": {
+        "share": 0.5475,
+        "interval_95": [
+          0.4985,
+          0.5956
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.02,
+        "quoted_ticket": 0.17,
+        "error_log": 1.0,
+        "call_transcript": 1.0
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.0075,
+        "interval_95": [
+          0.0026,
+          0.0218
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.02,
+        "interval_95": [
+          0.0102,
+          0.039
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 240,
+      "error_rate": 0.15,
+      "test_supports": {
+        "share": 0.2225,
+        "interval_95": [
+          0.1845,
+          0.2658
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.17,
+        "quoted_ticket": 0.28,
+        "error_log": 0.27,
+        "call_transcript": 0.17
+      },
+      "search_finds": {
+        "share": 0.0675,
+        "interval_95": [
+          0.0468,
+          0.0964
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.02,
+        "quoted_ticket": 0.01,
+        "error_log": 0.15,
+        "call_transcript": 0.09
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.02,
+        "interval_95": [
+          0.0102,
+          0.039
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.01,
+        "interval_95": [
+          0.0039,
+          0.0254
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 240,
+      "error_rate": 0.2,
+      "test_supports": {
+        "share": 0.6975,
+        "interval_95": [
+          0.6508,
+          0.7405
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 0.66,
+        "quoted_ticket": 0.7,
+        "error_log": 0.7,
+        "call_transcript": 0.73
+      },
+      "search_finds": {
+        "share": 0.3975,
+        "interval_95": [
+          0.3507,
+          0.4462
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.14,
+        "quoted_ticket": 0.04,
+        "error_log": 0.68,
+        "call_transcript": 0.73
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.0095
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.0125,
+        "interval_95": [
+          0.0054,
+          0.0289
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 240,
+      "error_rate": 0.3,
+      "test_supports": {
+        "share": 0.9975,
+        "interval_95": [
+          0.986,
+          0.9996
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 1.0,
+        "quoted_ticket": 0.99,
+        "error_log": 1.0,
+        "call_transcript": 1.0
+      },
+      "search_finds": {
+        "share": 0.61,
+        "interval_95": [
+          0.5614,
+          0.6565
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.39,
+        "quoted_ticket": 0.05,
+        "error_log": 1.0,
+        "call_transcript": 1.0
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.0095
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.01,
+        "interval_95": [
+          0.0039,
+          0.0254
+        ]
+      }
+    },
+    {
+      "rows_of_the_pattern": 240,
+      "error_rate": 0.45,
+      "test_supports": {
+        "share": 1.0,
+        "interval_95": [
+          0.9905,
+          1.0
+        ]
+      },
+      "test_supports_by_kind": {
+        "very_short": 1.0,
+        "quoted_ticket": 1.0,
+        "error_log": 1.0,
+        "call_transcript": 1.0
+      },
+      "search_finds": {
+        "share": 0.625,
+        "interval_95": [
+          0.5766,
+          0.671
+        ]
+      },
+      "search_finds_by_kind": {
+        "very_short": 0.39,
+        "quoted_ticket": 0.11,
+        "error_log": 1.0,
+        "call_transcript": 1.0
+      },
+      "datasets": 400,
+      "test_false_alarms": {
+        "share": 0.0,
+        "interval_95": [
+          0.0,
+          0.0095
+        ]
+      },
+      "search_false_alarms": {
+        "share": 0.0025,
+        "interval_95": [
+          0.0004,
+          0.014
+        ]
+      }
+    }
+  ]
+}

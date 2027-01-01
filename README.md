@@ -157,6 +157,36 @@ Each test asks whether rows matching the rule are wrong more often than the othe
 - A rule can't use a column that lines up exactly with right and wrong, such as `is_correct`, or both labels at once. A column that gives errors away only partly, such as a loss, is not noticed, and a rule on it proves nothing.
 - Distances on the map are approximate, because many dimensions are squeezed into two.
 
+### How well are real patterns found?
+
+We made 6,800 datasets of 3,000 support tickets in which we decided what goes wrong. Ordinary tickets were wrong 10% of the time. One kind of ticket was wrong more often, and four other kinds only looked suspicious.
+
+**If you already have the right idea**, this is how often the held-out rows support it:
+
+| Tickets of that kind | 15% wrong | 20% wrong | 30% wrong | 45% wrong |
+|---|---|---|---|---|
+| 30 | 0% | 0% | 3% | 5% |
+| 60 | 5% | 20% | 61% | 98% |
+| 120 | 10% | 36% | 92% | 100% |
+| 240 | 22% | 70% | 100% | 100% |
+
+**If you don't**, the map has to lead you there. A simple automatic search, which takes the three worst-looking clusters, did this with 120 tickets that were wrong 45% of the time:
+
+| Pattern | Found |
+|---|---|
+| Pasted error logs | 100% |
+| Phone call transcripts | 100% |
+| Tickets that quote an older ticket | 17% |
+| Very short tickets | 2% |
+
+**So it fails in three ways:**
+
+- **Small patterns.** Only about half of the rows are held out, and a verdict needs 20 of them. A pattern with fewer than about 60 rows in the file will usually be missed.
+- **Weak patterns.** Something that is wrong 15% of the time instead of 10% is mostly missed, even with 240 rows.
+- **Patterns that aren't about wording.** The map puts texts with similar words together. A pattern in length or layout is spread over many clusters, so you have to think of it yourself. Once you do, testing it works as well as for the others.
+
+False alarms stayed rare: a wrong idea was supported in about 1% of the datasets. A person or an agent may find more or less than the automatic search, and real texts are messier than these. Run it yourself with `uv run python bench/recovery.py`.
+
 ## Architecture
 
 Offdiagonal is a local [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server, the standard way to give an AI agent tools. This is the design:
@@ -276,7 +306,7 @@ The same checks run on every pull request, with Python on both Linux and Windows
 | `src/offdiagonal/skills/` | The workflow for agents |
 | `view/` | The map that appears in the chat |
 | `src/offdiagonal/worker.py` | The slow steps, in a process of their own: reading, splitting, embedding, the map and the groups |
-| `bench/` | The simulation above, and its results |
+| `bench/` | The false-alarm, recovery and speed measurements, and their results |
 | `view/e2e/` | Browser tests, and the messages the view and the server agree on |
 | `examples/` | Makes the file for the walkthrough |
 | `tests/` | Python tests |
