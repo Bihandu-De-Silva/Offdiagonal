@@ -448,3 +448,18 @@ def test_a_split_is_kept_with_its_run_and_cannot_be_replaced(store: Store, run: 
 def test_a_split_needs_an_existing_run(store: Store) -> None:
     with pytest.raises(NotFoundError):
         store.save_split("run_0000000000000000", Split(seed=0, confirm=np.array([True])))
+
+
+def test_a_rule_is_in_the_ledger_once(store: Store) -> None:
+    run_id = store.create_run("Test", "a.csv", "abc", {}).run_id
+    first = store.record_test(run_id, "Short", "{}", "hash1", (30, 9, 70, 7), 0.02)
+    assert (first.n_in, first.err_in, first.n_out, first.err_out) == (30, 9, 70, 7)
+    assert store.record_test(run_id, "Again", "{}", "hash1", (1, 1, 1, 1), 0.5) == first
+    second = store.record_test(run_id, "Long", "{}", "hash2", (30, 9, 70, 7), 0.02)
+    other = store.create_run("Other", "b.csv", "def", {}).run_id
+    store.record_test(other, "Short", "{}", "hash1", (30, 9, 70, 7), 0.02)
+    assert store.list_tests(run_id) == [first, second]
+    store.delete_run(run_id)
+    assert store.list_tests(run_id) == []
+    with pytest.raises(NotFoundError):
+        store.record_test(run_id, "Short", "{}", "hash1", (30, 9, 70, 7), 0.02)

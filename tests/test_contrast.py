@@ -209,3 +209,13 @@ def test_a_random_selection_has_few_or_no_differences(demo: DemoRows) -> None:
         numbers.append(len(find_differences(columns, inside, ~inside & ~confirm)))
     assert max(numbers) <= 2
     assert sum(numbers) <= 3
+
+
+def test_a_column_that_only_repeats_what_is_wrong_is_no_difference() -> None:
+    texts = [f"text {n}" for n in range(10, 70)]
+    y_pred = ["b"] * 20 + ["a"] * 40
+    columns: dict[str, Any] = {"text": texts, "y_true": ["a"] * 60, "y_pred": y_pred}
+    columns |= {"meta.is_correct": [label == "a" for label in y_pred], "meta.day": [1.0] * 60}
+    is_inside = np.arange(60) < 20
+    found = find_differences(columns, is_inside, ~is_inside)
+    assert [item.field for item in found] == ["y_pred"]

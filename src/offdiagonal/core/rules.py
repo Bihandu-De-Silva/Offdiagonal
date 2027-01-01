@@ -18,7 +18,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field, PlainValidator, ValidationError
 
-from offdiagonal.core.features import Kind, Rows, numeric_values
+from offdiagonal.core.features import Kind, Link, Rows, numeric_values
 from offdiagonal.core.text import clean, fold
 
 MAX_DEPTH = 3  # the condition itself is the last level
@@ -108,16 +108,34 @@ type Rule = Condition | All | Any_
 RuleInput = Annotated[Any, PlainValidator(lambda value: value, json_schema_input_type=Rule)]
 
 
-def parse_rule(data: object, kinds: Mapping[str, Kind]) -> Rule:
-    """Check a rule from the agent. `kinds` holds the run's fields, from field_kinds()."""
+def parse_rule(
+    data: object, kinds: Mapping[str, Kind], links: Mapping[str, Link] | None = None
+) -> Rule:
+    """Check a rule from the agent. `kinds` holds the run's fields, from field_kinds().
+
+    `links` holds the fields that give away the errors, from find_links().
+    """
+    links = links or {}
     rule = _build(data, kinds, depth=1)
     conditions = _conditions(rule)
     if len(conditions) > MAX_CONDITIONS:
         raise _too_many()
-    if {"y_true", "y_pred"} <= {condition.field for condition in conditions}:
+    fields = {condition.field for condition in conditions}
+    if telling := sorted(field for field in fields if links.get(field) == "errors"):
         raise InvalidRuleError(
-            "A rule can't use both y_true and y_pred. Together they can pick out exactly the "
-            "errors, and such a rule would always seem to be right. Use one of the two."
+            f"A rule can't use {telling[0]!r}, because its values line up exactly with right and "
+            "wrong predictions. It says which rows are errors, not why. Use another field."
+        )
+    # A second copy of a label, such as its name or number, counts as that label.
+    true_side = sorted(field for field in fields if links.get(field, field) == "y_true")
+    pred_side = sorted(field for field in fields if links.get(field, field) == "y_pred")
+    if true_side and pred_side:
+        copies = [field for field in (true_side[0], pred_side[0]) if field in links]
+        reason = f" {' and '.join(map(repr, copies))} follows from a label." if copies else ""
+        raise InvalidRuleError(
+            f"A rule can't use both {true_side[0]} and {pred_side[0]}.{reason} Together they can "
+            "pick out exactly the errors, and such a rule would always seem to be right. Use one "
+            "of the two."
         )
     return rule
 

@@ -167,6 +167,23 @@ class Selection:
 
 
 @dataclass(frozen=True)
+class LedgerTest:
+    """One tested idea. The counts are of held-out rows."""
+
+    test_id: str
+    run_id: str
+    statement: str
+    rule_json: str  # a rule in canonical form, or the region of a selection
+    rule_sha256: str
+    n_in: int  # rows that match, and how many of them are wrong
+    err_in: int
+    n_out: int  # all other rows
+    err_out: int
+    p_value: float  # not corrected: that depends on the tests that follow
+    created_at: str
+
+
+@dataclass(frozen=True)
 class Split:
     seed: int
     confirm: NDArray[np.bool_]  # one value per row: False is the explore half
@@ -467,6 +484,45 @@ class Store:
         if row is None:
             raise NotFoundError(f"No such selection in {run_id}: {selection_id}")
         return _selection(row)
+
+    def record_test(
+        self,
+        run_id: str,
+        statement: str,
+        rule_json: str,
+        rule_sha256: str,
+        counts: tuple[int, int, int, int],
+        p_value: float,
+    ) -> LedgerTest:
+        """Add a test to the run's ledger. If the rule is in there already, nothing changes.
+
+        Returns what the ledger holds, so for a repeated rule that is the first test with it.
+        `counts` are n_in, err_in, n_out and err_out.
+        """
+        with self._write() as connection:
+            if not connection.execute("SELECT 1 FROM runs WHERE run_id = ?", (run_id,)).fetchone():
+                raise NotFoundError(f"No such run: {run_id}")
+            connection.execute(
+                "INSERT INTO tests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (run_id, rule_sha256) DO NOTHING",
+                (
+                    *(f"test_{secrets.token_hex(8)}", run_id, statement, rule_json, rule_sha256),
+                    *counts,
+                    *(p_value, _now()),
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM tests WHERE run_id = ? AND rule_sha256 = ?", (run_id, rule_sha256)
+            ).fetchone()
+        return LedgerTest(**dict(row))
+
+    def list_tests(self, run_id: str) -> list[LedgerTest]:
+        """The run's ledger: every idea tested on it, oldest first."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM tests WHERE run_id = ? ORDER BY rowid", (run_id,)
+            ).fetchall()
+        return [LedgerTest(**dict(row)) for row in rows]
 
     def save_split(self, run_id: str, split: Split) -> None:
         """Save which half each row is in. This works once per run.

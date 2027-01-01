@@ -3,7 +3,7 @@ from collections.abc import Sequence
 import numpy as np
 import pytest
 
-from offdiagonal.core.features import DERIVED, field_kinds, numeric_values
+from offdiagonal.core.features import DERIVED, field_kinds, find_links, numeric_values
 
 
 def value(field: str, text: str) -> float:
@@ -62,3 +62,59 @@ def test_fields_get_their_kind_from_the_data() -> None:
         "category",
     ]
     assert numeric_values(columns, "meta.vip").tolist() == pytest.approx([np.nan, 1], nan_ok=True)
+
+
+LABELS = ["billing", "returns", "shipping"]
+Y_TRUE = [LABELS[row % 3] for row in range(120)]
+Y_PRED = [LABELS[(row + (row % 8 == 0)) % 3] for row in range(120)]
+WRONG = [true != pred for true, pred in zip(Y_TRUE, Y_PRED, strict=True)]
+
+
+def link(values: Sequence[object], name: str = "meta.x") -> str | None:
+    rows: dict[str, Sequence[object]] = {"y_true": Y_TRUE, "y_pred": Y_PRED, name: values}
+    return find_links(rows).get(name)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        [not wrong for wrong in WRONG],
+        [float(wrong) for wrong in WRONG],
+        ["ok" if not wrong else None for wrong in WRONG],
+        [f"{true}>{pred}" if true != pred else "" for true, pred in zip(Y_TRUE, Y_PRED)],  # noqa: B905
+        [wrong * 100 + row / 1000 for row, wrong in enumerate(WRONG)],  # a loss
+        [wrong * 100 + row / 1000 if row % 9 else None for row, wrong in enumerate(WRONG)],
+    ],
+)
+def test_a_column_that_gives_away_the_errors_is_found(values: list[object]) -> None:
+    assert link(values) == "errors"
+    if not isinstance(values[1], str | bool):
+        assert link(values, "confidence") == "errors"
+
+
+def test_a_second_copy_of_a_label_is_found() -> None:
+    assert link([label.upper() for label in Y_TRUE]) == "y_true"
+    assert link([float(LABELS.index(label)) for label in Y_PRED]) == "y_pred"
+    # A coarser label too: "money" next to a prediction of "shipping" is always an error.
+    assert link(["money" if label != "shipping" else "parcels" for label in Y_TRUE]) == "y_true"
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        ["chat" if row % 5 else "email" for row in range(120)],
+        [f"T-{row}" for row in range(120)],
+        [float(row) for row in range(120)],
+        ["same"] * 120,
+        [None] * 120,
+        [not wrong if row != 1 else wrong for row, wrong in enumerate(WRONG)],  # not exactly
+    ],
+)
+def test_an_ordinary_column_is_left_alone(values: list[object]) -> None:
+    assert link(values) is None
+
+
+def test_a_few_errors_are_not_enough_to_judge_a_column() -> None:
+    y_true, y_pred = ["a"] * 100, ["b"] * 4 + ["a"] * 96
+    rows = {"y_true": y_true, "y_pred": y_pred, "meta.x": y_pred}
+    assert find_links(rows) == {}

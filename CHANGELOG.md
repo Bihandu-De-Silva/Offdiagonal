@@ -4,6 +4,12 @@ Versions follow [semantic versioning](https://semver.org/). Before 1.0, a minor 
 
 ## Unreleased
 
+- `test_hypothesis` tests an idea on held-out rows, either as a rule or as the shape you drew. It gives the error rates, a 95% interval, a verdict, and how many ideas were tested so far.
+- Every different rule is counted once, and all results are corrected for the number of ideas tested (Fisher's exact test, Newcombe intervals and Holm's correction).
+- A small rule language for stating an idea that can be tested. Rules are data and are never run as code.
+- A rule can't use a column that gives away the errors, such as `is_correct`, or a copy of one label together with the other label.
+- `describe_selection` says what sets a group apart: distinctive words, and differences in length, layout, labels and your own columns.
+- A simulation in `bench/` that shows why ideas are tested on held-out rows.
 - `load_predictions` loads your own CSV, JSONL or Parquet file from the chat. The path `demo` gives the made-up tickets.
 - Only files in the folders you list in `OFFDIAGONAL_ROOTS` can be opened. Without that setting, only the demo loads.
 - The slow work runs in a process of its own, one run at a time, so the chat stays responsive. It carries on if the chat app is closed, where the system allows that.

@@ -19,7 +19,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from offdiagonal.core.features import Rows, field_kinds, numeric_values
+from offdiagonal.core.features import Rows, field_kinds, find_links, numeric_values
 from offdiagonal.core.loading import WITHOUT_SPACES
 from offdiagonal.core.split import normalise
 from offdiagonal.core.summary import MAX_LABEL, Confusion
@@ -127,8 +127,11 @@ def find_differences(
     # From here on, only the rows to compare exist. Held-out rows can't slip in any more.
     kinds = field_kinds(rows)
     rows = {name: [values[place] for place in places] for name, values in rows.items()}
+    links = find_links(rows)
     found = _word_differences(rows["text"], is_inside)
     for field, kind in kinds.items():
+        if links.get(field) == "errors":
+            continue  # it would only say again that the rows are wrong
         if kind == "category":
             found += _category_differences(field, rows[field], is_inside)
         elif kind != "text":

@@ -13,6 +13,9 @@ from numpy.typing import NDArray
 
 type Rows = Mapping[str, Sequence[Any]]
 type Kind = Literal["number", "category", "text", "yes_no"]
+type Link = Literal["errors", "y_true", "y_pred"]  # what a column gives away, see find_links
+
+MIN_TO_JUDGE = 5  # with fewer errors, a column can line up with them by chance
 
 DIGITS = re.compile(r"\d")
 # One character before the @ is enough, and keeps the search fast on a long text without an @.
@@ -83,3 +86,58 @@ def numeric_values(rows: Rows, field: str) -> NDArray[np.float64]:
         _, derive = DERIVED[field]
         return np.array([derive(text) for text in rows["text"]], dtype=np.float64)
     return np.array(rows[field], dtype=np.float64)  # turns None into NaN
+
+
+def find_links(rows: Rows) -> dict[str, Link]:
+    """Columns of the file that give away the errors, alone or together with a label.
+
+    Prediction files often have a column such as is_correct, or the labels a second time as names
+    or numbers. A rule that uses them can pick out the errors by definition, and would always seem
+    to be right. Pass explore rows only, so that the answer says nothing about the held-out ones.
+    """
+    y_true, y_pred = rows["y_true"], rows["y_pred"]
+    is_error = [true != pred for true, pred in zip(y_true, y_pred, strict=True)]
+    if min(sum(is_error), len(is_error) - sum(is_error)) < MIN_TO_JUDGE:
+        return {}
+    links: dict[str, Link] = {}
+    for name, values in rows.items():
+        if name != "confidence" and not name.startswith("meta."):
+            continue
+        if _determines(values, is_error) or _splits(values, is_error):
+            links[name] = "errors"
+            continue
+        # One that follows from both labels can't show where they disagree.
+        match [
+            _determines(values, label) or _determines(label, values) for label in (y_true, y_pred)
+        ]:
+            case [True, False]:
+                links[name] = "y_true"
+            case [False, True]:
+                links[name] = "y_pred"
+            case _:
+                pass
+    return links
+
+
+def _determines(first: Sequence[Any], second: Sequence[Any]) -> bool:
+    """Whether every value of `first` always comes with the same value of `second`."""
+    partner: dict[Any, Any] = {}
+    if any(partner.setdefault(a, b) != b for a, b in zip(first, second, strict=True)):
+        return False
+    # A column that never changes says nothing, and if most values occur once, as in an ID, this
+    # is true of any two columns.
+    return len(set(partner.values())) > 1 and len(partner) <= len(first) / 2
+
+
+def _splits(values: Sequence[Any], is_error: Sequence[bool]) -> bool:
+    """Whether all errors are above, or all below, every correct row, as for a yes/no score."""
+    sides: tuple[list[float], list[float]] = ([], [])
+    for value, wrong in zip(values, is_error, strict=True):
+        if isinstance(value, str | bool):
+            return False
+        if value is not None:
+            sides[wrong].append(value)
+    right, wrong = sides
+    if min(len(right), len(wrong)) < MIN_TO_JUDGE:
+        return False
+    return max(right) < min(wrong) or max(wrong) < min(right)

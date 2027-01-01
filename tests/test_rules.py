@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 from pydantic import TypeAdapter
 
 import offdiagonal
-from offdiagonal.core.features import Kind, field_kinds
+from offdiagonal.core.features import Kind, Link, field_kinds
 from offdiagonal.core.rules import (
     InvalidRuleError,
     RuleInput,
@@ -401,3 +401,18 @@ def test_the_module_has_no_way_to_run_code() -> None:
         for alias in node.names
     }
     assert not imported & {"re", "sqlite3", "subprocess", "pickle", "importlib", "os"}
+
+
+def test_a_field_that_gives_away_the_errors_is_refused() -> None:
+    links: dict[str, Link] = {"meta.vip": "errors", "meta.channel": "y_true"}
+    vip = {"field": "meta.vip", "op": "eq", "value": False}
+    for rule in (vip, {"any": [SHORT, {"all": [INVOICE, vip]}]}):
+        with pytest.raises(InvalidRuleError, match="line up exactly"):
+            parse_rule(rule, KINDS, links)
+
+    label = {"field": "y_true", "op": "eq", "value": "billing"}
+    predicted = {"field": "y_pred", "op": "eq", "value": "billing"}
+    with pytest.raises(InvalidRuleError, match="both meta.channel and y_pred"):
+        parse_rule({"all": [CHAT, predicted]}, KINDS, links)
+    parse_rule({"all": [CHAT, label]}, KINDS, links)
+    parse_rule(CHAT, KINDS, links)
