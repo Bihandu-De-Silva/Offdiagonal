@@ -18,12 +18,13 @@ from offdiagonal.core.store import (
     Store,
 )
 from offdiagonal.runs import describe_progress, start_next
+from offdiagonal.server.host import is_public_demo
 
 IDS_TO_LIST = 5
 
 Code = (
     Literal["RUN_NOT_READY", "RUN_FAILED", "NOT_FOUND", "EMPTY_SELECTION", "DISK_FULL"]
-    | Literal["INVALID_RULE", "NOTHING_TO_COMPARE", "NAME_TAKEN", "INVALID_NAME"]
+    | Literal["INVALID_RULE", "NOTHING_TO_COMPARE", "NAME_TAKEN", "INVALID_NAME", "BUSY"]
     | LoadErrorCode
 )
 
@@ -53,6 +54,8 @@ def find_run(store: Store, run_id: str) -> Run:
         return store.get_run(run_id)
     except NotFoundError:
         pass
+    if is_public_demo():  # a run ID is all it takes to see a run, so never name another one
+        raise tool_error("NOT_FOUND", NO_DEMO)
     runs = store.list_runs()[:IDS_TO_LIST]
     if not runs:
         raise tool_error("NOT_FOUND", NO_RUNS)
@@ -60,6 +63,7 @@ def find_run(store: Store, run_id: str) -> Run:
     raise tool_error("NOT_FOUND", f"no such run. The most recent runs are: {known}.")
 
 
+NO_DEMO = "there is no such demo. Each one is deleted after a while. Begin again with start_demo."
 NO_RUNS = (
     'there are no runs yet. Load a file with load_predictions, or use "demo" as its path for '
     "made-up data. If the user already ran `offdiagonal demo` in a terminal, the terminal and the "

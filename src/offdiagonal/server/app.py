@@ -42,22 +42,22 @@ READ_ONLY = ToolAnnotations(read_only_hint=True)
 ADDS_TO_LEDGER = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True)
 SAVES = ToolAnnotations(read_only_hint=False, destructive_hint=False)
 
-apps = Apps()
-apps.add_resource(
-    TextResource(
-        uri=VIEW_URI,
-        name="Error map",
-        mime_type=APP_MIME_TYPE,
-        meta={
-            "ui": {
-                "csp": {},  # asks for no outside domains at all
-                "prefersBorder": False,
-                "availableDisplayModes": ["inline", "fullscreen"],
-            }
-        },
-        text=VIEW_FILE.read_text("utf-8") if VIEW_FILE.exists() else VIEW_MISSING,
-    )
+VIEW = TextResource(
+    uri=VIEW_URI,
+    name="Error map",
+    mime_type=APP_MIME_TYPE,
+    meta={
+        "ui": {
+            "csp": {},  # asks for no outside domains at all
+            "prefersBorder": False,
+            "availableDisplayModes": ["inline", "fullscreen"],
+        }
+    },
+    text=VIEW_FILE.read_text("utf-8") if VIEW_FILE.exists() else VIEW_MISSING,
 )
+
+apps = Apps()
+apps.add_resource(VIEW)
 apps.tool(resource_uri=VIEW_URI, annotations=READ_ONLY)(tools_model.open_error_map)
 apps.tool(resource_uri=VIEW_URI, visibility=["app"], annotations=READ_ONLY)(
     tools_view.get_map_points

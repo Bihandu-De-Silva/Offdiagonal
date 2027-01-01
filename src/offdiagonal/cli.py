@@ -29,6 +29,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands.add_parser("demo", help="build a run from made-up support tickets, to try things out")
     model = commands.add_parser("get-model", help="download a model that groups texts by meaning")
     model.add_argument("name", help="blink-8M for English, or blink-multilingual-64M")
+    public = commands.add_parser(
+        "serve-demo", help="let anyone on the web try the made-up tickets, and nothing else"
+    )
+    public.add_argument(
+        "--hostname", default="localhost", help="the public name, such as demo.example.org"
+    )
+    public.add_argument("--port", type=int, default=8000)
+    public.add_argument(
+        "--bind",
+        default="127.0.0.1",
+        help="the address to listen on. The default is only reachable from this computer",
+    )
     runs = commands.add_parser("runs", help="list the saved runs, or delete one")
     actions = runs.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="show every run, newest first")
@@ -46,6 +58,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         _allow(arguments.folders)
         mcp.run()
         return 0
+    if arguments.command == "serve-demo":
+        from offdiagonal.server.hosted import serve_demo  # opens a port, so nothing else loads it
+
+        return serve_demo(arguments.hostname, arguments.bind, arguments.port)
     if arguments.command == "demo":
         return _demo()
     if arguments.command == "get-model":

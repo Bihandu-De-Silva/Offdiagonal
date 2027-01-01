@@ -246,6 +246,8 @@ def modules_used(tree: ast.AST) -> set[str]:
 
 
 def test_the_code_loads_no_pickle_runs_no_text_and_opens_no_connection() -> None:
+    """Only the public demo listens on the network. `offdiagonal serve` never loads that file."""
+    may_listen = {"server/hosted.py": {"uvicorn", "starlette"}}
     forbidden = {
         *("pickle", "marshal", "shelve", "joblib", "dill", "cloudpickle"),
         *("socket", "http", "urllib", "urllib3", "requests", "httpx", "aiohttp", "ftplib"),
@@ -253,7 +255,7 @@ def test_the_code_loads_no_pickle_runs_no_text_and_opens_no_connection() -> None
     }
     for name, path in SOURCES.items():
         tree = ast.parse(path.read_text("utf-8"))
-        assert not modules_used(tree) & forbidden, name
+        assert modules_used(tree) & forbidden == may_listen.get(name, set()), name
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -315,6 +317,12 @@ def test_the_server_speaks_only_over_stdio(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr("offdiagonal.core.logs.log_to_stderr", lambda: None)
     cli.main(["serve"])
     assert started == [((), {})]  # stdio is what the SDK does without arguments
+    users = {
+        name
+        for name, path in SOURCES.items()
+        if "offdiagonal.server.hosted" in modules_used(ast.parse(path.read_text("utf-8")))
+    }
+    assert users == {"cli.py"}  # inside the branch for serve-demo
 
 
 # T9 and T10: what goes out, and what comes in
@@ -336,7 +344,12 @@ def test_every_action_is_pinned_and_every_kind_of_dependency_is_watched() -> Non
         for used in re.findall(r"uses: *(\S+)", path.read_text("utf-8")):
             assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", used), f"{path.name}: {used}"
     watched = (REPOSITORY / ".github" / "dependabot.yml").read_text("utf-8")
-    assert re.findall(r"package-ecosystem: (\S+)", watched) == ["uv", "npm", "github-actions"]
+    assert re.findall(r"package-ecosystem: (\S+)", watched) == [
+        "uv",
+        "npm",
+        "github-actions",
+        "docker",
+    ]
 
 
 def test_the_security_page_covers_every_threat_with_tests_that_exist() -> None:

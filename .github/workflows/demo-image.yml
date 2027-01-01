@@ -1,0 +1,34 @@
+name: Demo image
+
+# Builds the image of the public demo and starts it. It publishes nothing.
+on:
+  pull_request:
+    paths: &files
+      - deploy/**
+      - .dockerignore
+      - .github/workflows/demo-image.yml
+      - pyproject.toml
+      - uv.lock
+      - src/offdiagonal/server/hosted.py
+  push:
+    branches: [main]
+    paths: *files
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Build and start
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f deploy/Dockerfile -t offdiagonal-demo .
+      # With the memory of the smallest servers.
+      - run: docker run --detach --name demo --memory 512m --publish 8000:8000 offdiagonal-demo
+      - run: curl --fail --silent --show-error --retry 20 --retry-delay 2 --retry-all-errors http://localhost:8000/health
+      - run: docker logs demo
+        if: always()

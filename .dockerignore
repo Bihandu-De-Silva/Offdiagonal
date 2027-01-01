@@ -1,0 +1,12 @@
+# Only what the image needs, so nothing private in this folder can end up in it.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src
+!view
+**/node_modules
+**/__pycache__
+view/test-results
+src/offdiagonal/static

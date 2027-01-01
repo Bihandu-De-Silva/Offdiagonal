@@ -84,9 +84,12 @@ Nothing is ever loaded with pickle, which can run code. NumPy is told to refuse 
 
 ### T7. A website that reaches the local server
 
-The server talks to the chat app through standard input and output. It doesn't listen on the network, so no web page can reach it. If an HTTP mode is added, it needs its own checks.
+The server on your computer talks to the chat app through standard input and output. It doesn't listen on the network, so no web page can reach it.
+
+`offdiagonal serve-demo` is a different server, for the [public demo](#the-public-demo), and does listen. It accepts connections only from the same computer unless told otherwise, and refuses requests with a wrong `Host` or `Origin` header.
 
 - [`test_the_server_speaks_only_over_stdio`](tests/test_security.py)
+- [`test_the_front_door`](tests/test_hosted.py)
 
 ### T8. Injection that stays
 
@@ -112,6 +115,17 @@ The exact version and checksum of every package is locked. The `Audit` workflow 
 - [`test_every_action_is_pinned_and_every_kind_of_dependency_is_watched`](tests/test_security.py)
 
 What remains: these lists only know what somebody has found. Installing with `pip` or `uvx` picks the newest versions that fit and doesn't use the lock file. The desktop extension does use it. The extension file isn't signed, so download it only from this repository's releases.
+
+## The public demo
+
+`offdiagonal serve-demo` lets strangers try the made-up tickets on a server on the web. It has a list of tools of its own, without `load_predictions`.
+
+- **No files.** No tool takes a path or opens a file outside the demo's own folders, and none starts a process: [`test_no_input_makes_a_tool_open_another_file`](tests/test_hosted.py), [`test_there_is_a_fixed_list_of_tools_and_none_takes_a_file`](tests/test_hosted.py)
+- **Visitors are kept apart.** Each gets a copy of the demo with a random ID, and no answer ever names the ID of another one: [`test_no_answer_names_the_demo_of_someone_else`](tests/test_hosted.py), [`test_visitors_get_a_demo_of_their_own`](tests/test_hosted.py)
+- **Limits.** On new demos, calls, saved things, connections and the size of a request: [`test_each_limit_refuses_with_a_reason`](tests/test_hosted.py)
+- **Deletion.** A demo is deleted after two hours, and all of them when the server stops: [`test_old_demos_are_deleted_with_everything_in_them`](tests/test_hosted.py), [`test_the_server_deletes_by_itself`](tests/test_hosted.py)
+
+What remains: the ID is the only key. Whoever has it, for example from a shared chat, can see and change that demo until it is deleted. There are no accounts, so one person can use up the limits, and then others have to wait. The company that hosts the server can see the traffic.
 
 ## The held-out rows
 

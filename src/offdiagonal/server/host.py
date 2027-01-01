@@ -11,6 +11,8 @@ from mcp.server.mcpserver import Context
 
 AnyContext = Context[Any]
 
+PUBLIC_DEMO = "OFFDIAGONAL_PUBLIC_DEMO"  # set by `offdiagonal serve-demo`, not by a user
+
 
 def shows_views(ctx: AnyContext) -> bool:
     """Whether it can show the map. A text-only one, such as a terminal, can't."""
@@ -30,3 +32,8 @@ def may_share_text() -> bool:
     """On unless the user turned it off. A value we don't know is taken as off, to be safe."""
     setting = os.environ.get("OFFDIAGONAL_SHARE_TEXT", "")
     return setting.strip().lower() in ("", "true", "1", "yes", "on")
+
+
+def is_public_demo() -> bool:
+    """Whether strangers share this server, as in hosted.py. Then nobody may see a list of runs."""
+    return bool(os.environ.get(PUBLIC_DEMO))
