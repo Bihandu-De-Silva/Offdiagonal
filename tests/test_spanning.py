@@ -41,6 +41,7 @@ def test_no_shorter_tree_exists(copies: int) -> None:
     vectors = make_groups(400, copies)
     links = shortest_links(vectors, 5)
     assert links.nnz == 2 * 399  # each link in both directions
+    assert links.indices.dtype == links.indptr.dtype == np.int32  # Windows needs this
     assert float(links.sum()) / 2 == pytest.approx(total_by_scipy(vectors, 5), rel=1e-9)
 
 

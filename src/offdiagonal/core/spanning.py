@@ -37,7 +37,8 @@ def shortest_links(vectors: NDArray[np.float32], min_samples: int) -> csr_array:
     reach = np.ascontiguousarray(neighbours.kneighbors(points)[0][:, -1])
     first, second, length = _grow(points.copy(), reach, numba.get_num_threads())
     length = np.maximum(length, SHORTEST)
-    both_ways = (np.r_[first, second], np.r_[second, first])
+    # On Windows, scikit-learn refuses row numbers of 64 bits.
+    both_ways = (np.r_[first, second].astype(np.int32), np.r_[second, first].astype(np.int32))
     return csr_array(coo_array((np.r_[length, length], both_ways), shape=(n, n)))
 
 

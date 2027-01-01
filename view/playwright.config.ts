@@ -12,5 +12,10 @@ export default defineConfig({
   },
   snapshotPathTemplate: "e2e/pictures/{arg}{ext}",
   reporter: "list",
-  use: { browserName: "chromium", viewport: { width: 1000, height: 700 } },
+  use: {
+    browserName: "chromium",
+    viewport: { width: 1000, height: 700 },
+    // Draw letters without the font settings of the system, or each computer gets other pictures.
+    launchOptions: { args: ["--font-render-hinting=none", "--disable-lcd-text"] },
+  },
 });
