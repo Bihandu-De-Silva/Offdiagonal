@@ -135,7 +135,8 @@ class MapStamp(BaseModel):
     """What the view needs to load the map. It fetches the points itself."""
 
     run_id: str
-    created_at: int
+    created_at: int = Field(description="In milliseconds. The newest map in a chat stays on")
+    seq: int = Field(description="Settles which is newer within one millisecond")
     summary: str = Field(description="For the agent. The view doesn't show it")
 
 
@@ -381,7 +382,8 @@ def open_error_map(run_id: str, ctx: AnyContext) -> Annotated[CallToolResult, Ma
         find_ready_run(store, run_id)
         text = _describe_map(load_summary(store, run_id), shows_views(ctx))
     # The text is in both places because some chat apps give the agent only one of them.
-    stamp = MapStamp(run_id=run_id, created_at=time.time_ns() // 1_000_000, summary=text)
+    created_at, seq = divmod(time.time_ns(), 1_000_000)
+    stamp = MapStamp(run_id=run_id, created_at=created_at, seq=seq, summary=text)
     return CallToolResult(
         content=[TextContent(type="text", text=text)], structured_content=stamp.model_dump()
     )

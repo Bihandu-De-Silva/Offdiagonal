@@ -1,9 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { contexts, drag, drawLasso, onPage, saves, view } from "./actions";
 import contract from "./contract.json" with { type: "json" };
-import { openInHost, RUN, toolError, toolResult, type Message } from "./host";
+import { openInHost, RUN, toolError, toolResult } from "./host";
 
-const MAP_MAX = 4095;
-const MARGIN = 12;
 const SAVED = contract.save_selection.selection_id;
 
 /** The page may not log an error. That is also how the browser reports a blocked request. */
@@ -15,34 +14,6 @@ test.beforeEach(({ page }) => {
     throw error;
   });
 });
-
-const view = (page: Page) => page.frameLocator("iframe");
-const saves = (sent: Message[]) => sent.filter(({ params }) => params.name === "save_selection");
-const contexts = (sent: Message[]) =>
-  sent.filter(({ method }) => method === "ui/update-model-context");
-
-/** Where a map position is on the page, worked out here and not with the view's own code. */
-async function onPage(page: Page, x: number, y: number): Promise<[number, number]> {
-  const box = await view(page).locator("canvas").boundingBox();
-  if (!box) throw new Error("The canvas is not visible");
-  const scale = (Math.min(box.width, box.height) - 2 * MARGIN) / MAP_MAX;
-  return [
-    box.x + box.width / 2 + (x - MAP_MAX / 2) * scale,
-    box.y + box.height / 2 + (y - MAP_MAX / 2) * scale,
-  ];
-}
-
-async function drag(page: Page, corners: number[][]): Promise<void> {
-  const [start, ...rest] = await Promise.all(corners.map(([x = 0, y = 0]) => onPage(page, x, y)));
-  await page.mouse.move(...(start ?? [0, 0]));
-  await page.mouse.down();
-  for (const corner of rest) await page.mouse.move(...corner, { steps: 8 });
-}
-
-async function drawLasso(page: Page, corners = contract.polygon.points): Promise<void> {
-  await drag(page, corners);
-  await page.mouse.up();
-}
 
 test("a lasso is saved, counted by the server and passed on to the agent", async ({ page }) => {
   const sent = await openInHost(page);
@@ -210,10 +181,10 @@ test("a run that failed shows the reason", async ({ page }) => {
 test("a proposal appears by itself, says it is unverified, and can be confirmed", async ({
   page,
 }) => {
-  let state: object = { failure_modes: [] };
+  let state: object = { failure_modes: [], selection: null };
   const sent = await openInHost(page, { state: () => toolResult(state) });
   await expect(view(page).getByRole("heading", { name: "Failure modes" })).toBeHidden();
-  state = contract.get_map_state; // the agent saves one in the meantime
+  state = { ...contract.get_map_state, selection: null }; // the agent saves one in the meantime
   const item = view(page).getByRole("listitem").filter({ hasText: "Very short tickets" });
   await expect(item).toContainText("Not verified", { timeout: 10_000 });
   await item.getByRole("button", { name: "Confirm" }).click();

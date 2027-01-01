@@ -21,7 +21,7 @@ Which chat hosts can show the view, and what they let it do. Checked by hand, be
 
 **Where Claude Desktop keeps its config.** The packaged Windows app checked here reads `C:\Users\<user>\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\claude_desktop_config.json`, not `%APPDATA%\Claude`. Quit the app from the system tray and reopen it after a change. Closing the window is not enough.
 
-**Selections and reloads in Claude Desktop.** Each press of the button saves a new selection (`sel_1`, then `sel_2`). The view seems to reload when it moves to the side panel and forgets the selection, although the server still has it. Restoring it is part of issue 32. Claude Desktop does not offer saved view state, so load the latest selection from the server.
+**Selections and reloads in Claude Desktop.** Each press of the button saves a new selection (`sel_1`, then `sel_2`). The view seems to reload when it moves to the side panel and forgets the selection, although the server still has it. Since version 0.3 the view loads the newest selection from the server. The zoom is kept only by a host that offers saved view state, which Claude Desktop does not.
 
 ## What this means for the build
 
@@ -41,4 +41,6 @@ Run `uv run offdiagonal demo` once first, so there is a run to open. The table a
 6. Click a point without drawing, then press **Ask about these**. The agent should start answering about that cluster.
 7. Ask: "Save a failure mode called Short tickets". A host with elicitation shows a form. Without it, the status is "proposed", and the large map lists it within a few seconds. Press **Confirm** there.
 8. Ask: "Select the largest cluster without the map and describe it". The agent should call `select_rows`.
-9. Ask: "Report the host" for the protocol version.
+9. Ask: "Open the error map again". The older map should fade and say that a newer one is open.
+10. Close the chat and open it again. The newest map should show your last selection.
+11. Ask: "Report the host" for the protocol version.

@@ -7,8 +7,10 @@
   </head>
   <body>
     <main data-state="loading" data-large="false">
+      <p id="superseded" role="status"></p>
       <div id="top">
         <p id="numbers" role="status">Loading the map…</p>
+        <button id="retry" type="button" hidden>Try again</button>
         <button id="fullscreen" type="button">Open map</button>
         <div id="toolbar">
           <span id="tools" role="group" aria-label="What dragging does">

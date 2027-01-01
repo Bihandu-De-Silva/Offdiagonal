@@ -205,8 +205,17 @@ main:is([data-state="loading"], [data-state="processing"]) canvas {
   animation: pulse 1.6s ease-in-out infinite;
 }
 
-[data-state="error"] #map {
+[data-state="error"] :is(#stage, #key, #toolbar, #fullscreen, #notes) {
   display: none;
+}
+
+#superseded:empty,
+#retry[hidden] {
+  display: none;
+}
+
+[data-state="superseded"] > :not(#superseded) {
+  opacity: 0.4;
 }
 
 @keyframes pulse {

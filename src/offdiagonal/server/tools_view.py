@@ -37,10 +37,21 @@ class SavedSelection(BaseModel):
     n_errors: int
 
 
+class RuleRegion(BaseModel):
+    """A selection made with a rule. The map can't outline it, so it doesn't get the rule."""
+
+    kind: Literal["rule"]
+
+
+class LatestSelection(SavedSelection):
+    region: Annotated[Polygon | Cluster | RuleRegion, Field(discriminator="kind")]
+
+
 class MapState(BaseModel):
     """What the chat can change while the map is open, so the view asks for it now and then."""
 
     failure_modes: list[FailureModeReport]
+    selection: LatestSelection | None = Field(description="Null if nothing was selected yet")
 
 
 class MapPoints(BaseModel):
@@ -96,10 +107,28 @@ def save_selection(run_id: str, region: Region) -> SavedSelection:
 
 
 def get_map_state(run_id: str) -> MapState:
-    """Get the failure modes saved for a run, which the map lists beside it."""
+    """Get what the map shows beside the points: the saved failure modes and the newest selection.
+
+    With the selection, a map that is loaded again can show it again.
+    """
     store = open_store()
     find_ready_run(store, run_id)
-    return MapState(failure_modes=list_modes(store, run_id))
+    try:
+        latest = store.get_selection(run_id)
+    except NotFoundError:
+        latest = None
+    return MapState(
+        failure_modes=list_modes(store, run_id),
+        selection=latest
+        and LatestSelection.model_validate(
+            {
+                "selection_id": latest.selection_id,
+                "n_rows": latest.n_rows,
+                "n_errors": latest.n_errors,
+                "region": latest.region,
+            }
+        ),
+    )
 
 
 def confirm_failure_mode(mode_id: str) -> FailureModeReport:

@@ -5,7 +5,12 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   timeout: 20_000,
-  expect: { timeout: 5_000 },
+  expect: {
+    timeout: 5_000,
+    // Another version of the browser may draw the edge of a letter a little differently.
+    toHaveScreenshot: { maxDiffPixelRatio: 0.002 },
+  },
+  snapshotPathTemplate: "e2e/pictures/{arg}{ext}",
   reporter: "list",
   use: { browserName: "chromium", viewport: { width: 1000, height: 700 } },
 });

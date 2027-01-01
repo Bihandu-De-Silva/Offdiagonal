@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@fontsource/roboto": "5.3.1",
     "@modelcontextprotocol/ext-apps": "2.2.0",
     "@playwright/test": "1.66.1",
     "@types/node": "24.19.5",

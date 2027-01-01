@@ -10,7 +10,7 @@ The name comes from the confusion matrix. Correct predictions sit on the diagona
 
 *The large map with the demo data, shown in a test page.*
 
-> **Status: early development.** You can load your own file or made-up demo data, circle errors on the map, ask the agent about them, and test an explanation on held-out rows. You can't save what you find yet. See [Roadmap](#roadmap).
+> **Status: early development.** You can load your own file or made-up demo data, circle errors on the map, ask the agent about them, test an explanation on held-out rows, save what holds up, and export a report. See [Roadmap](#roadmap).
 
 ## The problem
 
@@ -66,6 +66,10 @@ uv run offdiagonal demo
 2. Press **Open map**, then draw around a group with many solid dots. Those are the errors.
 3. Press **Ask about these**, or type your own question.
 4. Ask: "Test your best explanation on the held-out rows."
+5. If it holds up, ask: "Save it as a failure mode." Then press **Confirm** beside the map.
+6. Ask: "Export a report."
+
+In a chat app that can't show the map, such as a terminal, ask the agent to pick a cluster or to select rows by a rule. Everything else works the same, but a failure mode can only be confirmed there if the app can show a form.
 
 ## Your own files
 
@@ -107,16 +111,15 @@ The [walkthrough](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/docs
 
 ## How it works
 
-Steps 1 to 5 work now.
-
 1. **Load** a file of predictions: the text, the correct label and the predicted label.
 2. **Look** at a map of the errors in the chat, where similar texts sit close together.
 3. **Circle** a group that looks suspicious.
 4. **Ask** the agent what the group has in common. It receives a reference to exactly the group you circled.
 5. **Test** the explanation. The agent writes it as a precise rule, such as "five words or fewer", and the rule is checked on held-out rows. A rule can use the text, its length and layout, one of the two labels, or any extra column in your file.
-6. **Save** the pattern as a named failure mode if it holds up.
+6. **Save** the pattern as a named failure mode if it holds up. Only you can confirm it. One that the held-out rows don't support is marked as unverified, whoever confirmed it.
+7. **Export** a Markdown report for people who weren't in the chat. It lists every idea that was tested, also the ones that failed.
 
-You will also be able to select groups from a list, for keyboard use and for chat apps that can't show the map.
+The agent gets this workflow as a [skill](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/src/offdiagonal/skills/error-analysis/SKILL.md) if the chat app supports skills over MCP, and as short instructions otherwise. In [a small comparison](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/docs/skill-comparison.md) with 5 runs each, the agent tested its ideas before claiming them both with and without the skill.
 
 ## Why the held-out test matters
 
@@ -197,12 +200,14 @@ Read this before you load sensitive text.
 What limits this:
 
 - The agent gets at most 20 example rows per question, 8 unless it asks for more, each cut to 300 characters.
-- Setting `OFFDIAGONAL_SHARE_TEXT` to `false` holds back the example rows. The agent still sees numbers, labels and the names of the clusters, which are made of words from your texts.
+- Setting `OFFDIAGONAL_SHARE_TEXT` to `false` holds back the example rows, also in reports. The agent still sees numbers, labels and the names of the clusters, which are made of words from your texts.
 - The server only opens files in folders you have allowed. It looks up where a link really leads first.
 - Its logs hold no text from your data and no full paths.
 - There is no telemetry.
 
-Runs are saved on your computer: on Windows in `.offdiagonal` in your user folder, elsewhere in your system's usual folder for program data. `OFFDIAGONAL_HOME` changes that. A run holds its own copy of your rows.
+Runs are saved on your computer: on Windows in `.offdiagonal` in your user folder, elsewhere in your system's usual folder for program data. `OFFDIAGONAL_HOME` changes that. A run holds its own copy of your rows. `offdiagonal runs list` shows the runs, and `offdiagonal runs rm <run_id>` deletes one for good.
+
+A report is saved in the folder of its run. It contains up to three example rows for each supported idea, unless `OFFDIAGONAL_SHARE_TEXT` is `false`. Read it before you share it.
 
 Two risks remain. The working copy of the data on your disk is not encrypted. And text in a dataset can contain instructions aimed at the agent (prompt injection). The design reduces that risk but can't remove it.
 
@@ -217,7 +222,7 @@ The first full version is for **single-label text classification**, with predict
 | Foundations | Project setup, automated checks, proof that a map view can appear in a real chat app | Done |
 | v0.1 | Demo data, the map, and a lasso the agent can see | Built, not released |
 | v0.2 | Your own files, and explanations tested on held-out rows | Built, not released |
-| v0.3 | Saved failure modes and a report you can share | Planned |
+| v0.3 | Saved failure modes, a report you can share, and use without the map | Built, not released |
 | v1.0 | Benchmarks, accessibility, security review and an easy installer | Planned |
 
 Progress is tracked in the [issues](https://github.com/Bihandu-De-Silva/offdiagonal/issues).
@@ -260,7 +265,7 @@ npx playwright install chromium
 npm run e2e
 ```
 
-`npm run e2e` opens the built view in a small fake chat app, draws a lasso with a real browser, and checks the messages the view sends. The browser has to be installed only once.
+`npm run e2e` opens the built view in a small fake chat app, draws a lasso with a real browser, and checks the messages the view sends. On Linux it also compares each state of the view with a picture in `view/e2e/pictures`. After a change you meant to make, `npm run e2e -- --update-snapshots` takes new ones. The browser has to be installed only once.
 
 The same checks run on every pull request, with Python on both Linux and Windows.
 
@@ -268,6 +273,7 @@ The same checks run on every pull request, with Python on both Linux and Windows
 |---|---|
 | `src/offdiagonal/core/` | Analysis code. It never imports MCP, and a test enforces this |
 | `src/offdiagonal/server/` | The MCP server |
+| `src/offdiagonal/skills/` | The workflow for agents |
 | `view/` | The map that appears in the chat |
 | `src/offdiagonal/worker.py` | The slow steps, in a process of their own: reading, splitting, embedding, the map and the groups |
 | `bench/` | The simulation above, and its results |

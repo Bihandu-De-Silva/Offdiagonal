@@ -44,6 +44,23 @@ async def test_a_run_in_progress_is_described_as_the_view_expects(store: Store) 
     assert block.text == CONTRACT["run_not_ready"]
 
 
+async def test_a_deleted_run_is_described_as_the_view_expects(store: Store) -> None:
+    run_id = store.create_run("Gone", "b.csv", "def", {}).run_id
+    store.delete_run(run_id)
+    async with Client(mcp) as client:
+        points = await client.call_tool("get_map_points", {"run_id": run_id})
+    (block,) = points.content
+    assert isinstance(block, TextContent)
+    assert block.text.startswith(CONTRACT["run_deleted"])
+
+
+async def test_each_opened_map_has_a_later_stamp(save_run: Callable[[list[Any]], str]) -> None:
+    run_id = save_run([(0, 0, "a", "b", False, 0, "c")])
+    stamps = [await ask("open_error_map", run_id=run_id) for _ in range(3)]
+    order = [(stamp["created_at"], stamp["seq"]) for stamp in stamps]
+    assert order == sorted(set(order))
+
+
 async def test_the_server_accepts_and_answers_what_the_view_expects(
     save_run: Callable[[list[Any]], str],
 ) -> None:
@@ -73,7 +90,13 @@ async def test_the_server_accepts_and_answers_what_the_view_expects(
         run_id=run_id,
         **{name: expected[name] for name in ("name", "notes", "severity")},
     )
-    (mode,) = (await ask("get_map_state", run_id=run_id))["failure_modes"]
+    state = await ask("get_map_state", run_id=run_id)
+    (mode,) = state["failure_modes"]
+    assert state["selection"] == {**saved, "region": CONTRACT["cluster"]}
+    assert state["selection"].keys() == CONTRACT["get_map_state"]["selection"].keys()
+    await ask("select_rows", run_id=run_id, rule={"field": "word_count", "op": "gte", "value": 1})
+    state = await ask("get_map_state", run_id=run_id)
+    assert state["selection"]["region"] == {"kind": "rule"}
     assert mode == {**expected, "mode_id": mode["mode_id"]}
     confirmed = await ask("confirm_failure_mode", mode_id=mode["mode_id"])
     assert confirmed == {**mode, "status": "confirmed"}

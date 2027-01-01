@@ -59,3 +59,10 @@ jobs:
       # The version of the browser belongs to the version of Playwright in package-lock.json.
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run e2e
+      # If a picture of the view changed, these show the old one, the new one and the difference.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: view-pictures
+          path: view/test-results/
+          if-no-files-found: ignore

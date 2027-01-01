@@ -2,6 +2,34 @@
 
 Versions follow [semantic versioning](https://semver.org/). Before 1.0, a minor version may change how things work.
 
+## 0.3.0 (not released yet)
+
+The workflow from a first look to a report you can share.
+
+### Added
+
+- `save_failure_mode` keeps a pattern under a name. Two marks stay separate: whether you confirmed it, and whether the held-out rows support it. Anything not supported is marked as unverified.
+- You confirm a failure mode in a form, if the chat app has one, or with **Confirm** on the large map. Until then it is a proposal.
+- `select_rows` selects a cluster, or all rows that match a rule, without the map. The whole analysis works in a text-only client.
+- `export_report` writes a Markdown report: the data, the method, every tested idea with its result, and the limits. Ideas that failed are listed too.
+- A skill, `error-analysis`, teaches the workflow to agents that support skills over MCP. [What it changed](https://github.com/Bihandu-De-Silva/offdiagonal/blob/main/docs/skill-comparison.md) was measured.
+- `offdiagonal runs list` and `offdiagonal runs rm <run_id>`.
+- The map shows your newest selection again after a reload. The zoom comes back too, if the chat app can keep it.
+- **Try again** when the map could not be loaded.
+
+### Changed
+
+- With several maps open in one chat, only the newest one works. The older ones say so.
+- A map whose run was deleted says that the run no longer exists.
+- `open_error_map` describes more in words, and says how to go on if the chat app can't show the map.
+- Testing a selection that was made with a rule counts as testing that rule.
+- The demo run is built again, because a run belongs to the version that made it.
+
+### Not there yet
+
+- Selecting a cluster on the map with the keyboard.
+- An installer. For now, you build it from the source.
+
 ## 0.2.0 (not released yet)
 
 The first version whose answers you can check: load your own predictions, and test an explanation on rows that neither you nor the agent has seen.

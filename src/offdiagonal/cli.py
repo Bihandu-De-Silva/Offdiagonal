@@ -19,6 +19,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("serve", help="run the MCP server over stdio, for a chat host to start")
     commands.add_parser("demo", help="build a run from made-up support tickets, to try things out")
+    runs = commands.add_parser("runs", help="list the saved runs, or delete one")
+    actions = runs.add_subparsers(dest="action", required=True)
+    actions.add_parser("list", help="show every run, newest first")
+    remove = actions.add_parser(
+        "rm", help="delete a run for good: its copy of the data, tests, failure modes and report"
+    )
+    remove.add_argument("run_id")
     arguments = parser.parse_args(argv)
 
     if arguments.command == "serve":
@@ -30,7 +37,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if arguments.command == "demo":
         return _demo()
+    if arguments.command == "runs":
+        return _list_runs() if arguments.action == "list" else _delete_run(arguments.run_id)
     parser.print_help()
+    return 0
+
+
+def _list_runs() -> int:
+    from offdiagonal.core.store import Store
+
+    for run in Store().list_runs():
+        sys.stdout.write(f"{run.run_id}  {run.created_at[:16]}  {run.status}  {run.name}\n")
+    return 0
+
+
+def _delete_run(run_id: str) -> int:
+    from offdiagonal.core.store import NotFoundError, Store
+
+    store = Store()
+    try:
+        if store.has_worker(run_id):
+            sys.stderr.write("This run is still being prepared. Delete it when that has ended.\n")
+            return 1
+        store.delete_run(run_id)
+    except NotFoundError:
+        sys.stderr.write("There is no such run. See `offdiagonal runs list`.\n")
+        return 1
+    sys.stdout.write(f"Deleted {run_id}\n")
     return 0
 
 

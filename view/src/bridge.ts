@@ -6,10 +6,11 @@ import {
 } from "@modelcontextprotocol/ext-apps";
 import type { Mode } from "./modes";
 import type { Page } from "./points";
+import type { Stamp } from "./newest";
 import type { Region, Saved } from "./selection";
 
 const app = new App(
-  { name: "offdiagonal-map", version: "0.1.0" },
+  { name: "offdiagonal-map", version: "0.3.0" },
   { availableDisplayModes: ["inline", "fullscreen"] },
 );
 
@@ -17,6 +18,7 @@ type CallResult = Awaited<ReturnType<typeof app.callServerTool>>;
 
 export type Handlers = {
   onRun: (runId: string) => void;
+  onStamp: (stamp: Stamp) => void;
   onFailure: (reason: string) => void;
   /** The theme, colours or display mode may have changed. */
   onContext: () => void;
@@ -38,15 +40,18 @@ function textOf(result: Pick<CallResult, "content">): string {
  * having seen an earlier message. The run ID is in both the tool's input and its result, and
  * either one is enough to load the map.
  */
-export async function connect({ onRun, onFailure, onContext }: Handlers): Promise<void> {
+export async function connect({ onRun, onStamp, onFailure, onContext }: Handlers): Promise<void> {
   // Handlers go first, or a message that arrives during connect() is missed.
   app.ontoolinput = ({ arguments: input }) => {
     if (typeof input?.run_id === "string") onRun(input.run_id);
   };
   app.ontoolresult = (result) => {
-    const stamp = result.structuredContent as { run_id?: string } | undefined;
+    const stamp = result.structuredContent as
+      (Partial<Stamp> & { run_id?: string }) | undefined;
     if (result.isError) onFailure(textOf(result));
     else if (stamp?.run_id) onRun(stamp.run_id);
+    // Maps opened before version 0.3 have no seq.
+    if (stamp?.created_at) onStamp({ created_at: stamp.created_at, seq: stamp.seq ?? 0 });
   };
   app.onhostcontextchanged = (context) => {
     applyContext(context);
@@ -83,9 +88,14 @@ export async function saveSelection(runId: string, region: Region): Promise<Save
   return (await callTool("save_selection", { run_id: runId, region })) as Saved;
 }
 
-export async function fetchModes(runId: string): Promise<Mode[]> {
-  const state = await callTool("get_map_state", { run_id: runId });
-  return (state as { failure_modes: Mode[] }).failure_modes;
+/** What is stored about the run now. The selection is the newest one, or null. */
+export type MapState = {
+  failure_modes: Mode[];
+  selection: (Saved & { region: Region | { kind: "rule" } }) | null;
+};
+
+export async function fetchState(runId: string): Promise<MapState> {
+  return (await callTool("get_map_state", { run_id: runId })) as MapState;
 }
 
 export async function confirmMode(modeId: string): Promise<Mode> {
@@ -99,6 +109,16 @@ export function hostSupport(): { contextUpdates: boolean; messages: boolean } {
     contextUpdates: capabilities?.updateModelContext !== undefined,
     messages: capabilities?.message !== undefined,
   };
+}
+
+/** What the chat app kept from the last time this map was open. Claude Desktop keeps nothing. */
+export function savedMemory(): unknown {
+  return app.getHostContext()?.viewState;
+}
+
+export async function saveMemory(memory: Record<string, unknown>): Promise<void> {
+  const support = app.getHostCapabilities()?.viewState;
+  if (support && !support.readOnly) await app.setViewState(memory);
 }
 
 /** Gives the agent a text to read with the user's next message. It replaces the previous one. */

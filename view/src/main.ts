@@ -1,20 +1,25 @@
 import {
   confirmMode,
   connect,
-  fetchModes,
   fetchPage,
+  fetchState,
   hostSupport,
   isLarge,
   openFullscreen,
   postMessage,
+  savedMemory,
+  saveMemory,
   saveSelection,
+  type MapState,
   updateContext,
 } from "./bridge";
 import { addMapControls, type Tool } from "./controls";
 import { groupLabels, type ColourBy } from "./groups";
 import type { Gesture } from "./lasso";
+import { recall, remember } from "./memory";
 import { showMessage } from "./message";
 import { showModes, type Mode } from "./modes";
+import { watchForNewer } from "./newest";
 import {
   describeCorrect,
   describeNumbers,
@@ -33,12 +38,14 @@ import {
   type Region,
   type Saved,
 } from "./selection";
+import { explainFailure, stateOf } from "./state";
 import "./style.css";
 import { wholeMap, zoomAt, type View } from "./transform";
 
 const PATIENCE_MS = 15_000;
 const BUTTON_ZOOM = 1.6;
 const NEWS_MS = 5_000;
+const MEMORY_MS = 500; // how long to wait for more zooming before the place is kept
 
 function find<T extends HTMLElement>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -55,6 +62,7 @@ const clearButton = find<HTMLButtonElement>("#clear");
 const askButton = find<HTMLButtonElement>("#ask");
 const fullscreenButton = find<HTMLButtonElement>("#fullscreen");
 const colourBy = find<HTMLSelectElement>("#colour-by");
+const retryButton = find<HTMLButtonElement>("#retry");
 const legend = find("#legend");
 const modesSection = find("#modes");
 
@@ -67,6 +75,32 @@ let drawing: Marks | undefined;
 let selected: Marks | undefined;
 let view: View = wholeMap(0, 0);
 let frame = 0;
+let failed = false;
+let processing = false;
+let counting = false;
+let superseded = false;
+
+/** To be called after anything that the state depends on has changed. */
+function updateState(): void {
+  main.dataset.state = stateOf({
+    superseded,
+    failed,
+    processing,
+    loaded: points !== undefined,
+    drawing: drawing !== undefined,
+    saving: counting,
+    selected: saved !== undefined,
+  });
+}
+
+/** Switches this map off for good, because the user opened a newer one in the same chat. */
+function supersede(): void {
+  if (superseded) return;
+  superseded = true;
+  for (const child of main.children) if (child.id !== "superseded") child.toggleAttribute("inert", true);
+  showMessage(find("#superseded"), "A newer map is open in this chat, so this one is switched off.");
+  updateState();
+}
 
 /** Draws before the next frame. Moving the mouse can ask for this many times per frame. */
 function draw(): void {
@@ -78,9 +112,25 @@ function draw(): void {
   });
 }
 
+let memoryTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Lets the chat app keep the place, if it can. Losing it does no harm. */
+function keepMemory(): void {
+  clearTimeout(memoryTimer);
+  memoryTimer = setTimeout(() => {
+    if (!runId || !points || superseded) return;
+    saveMemory(remember(runId, view, colourBy.value as ColourBy)).catch(() => undefined);
+  }, MEMORY_MS);
+}
+
 function changeView(update: (view: View) => View): void {
   view = update(view);
   draw();
+}
+
+function moveView(update: (view: View) => View): void {
+  changeView(update);
+  keepMemory();
 }
 
 /** Keeps the zoom and the place when the canvas changes size. */
@@ -126,26 +176,69 @@ function showLegend(current: Look): void {
   );
 }
 
-function fail(reason: string): void {
-  main.dataset.state = "error";
-  showMessage(numbers, reason);
+function fail(error: unknown): void {
+  const { text, canRetry } = explainFailure(error);
+  failed = true;
+  showMessage(numbers, text);
+  retryButton.hidden = !canRetry || runId === undefined;
+  updateState();
 }
 
-async function open(run: string): Promise<void> {
+function open(run: string): void {
   if (run === runId) return; // the tool's input and its result both name the run
   runId = run;
+  void load(run);
+}
+
+async function load(run: string): Promise<void> {
+  failed = false;
+  retryButton.hidden = true;
+  updateState();
   try {
     points = await whenReady(() => loadPoints((cursor) => fetchPage(run, cursor)), showProgress);
   } catch (error) {
-    fail(`The map could not be loaded. ${error instanceof Error ? error.message : ""}`);
+    fail(error);
     return;
+  } finally {
+    processing = false;
   }
-  main.dataset.state = "ready";
   showMessage(numbers, describeNumbers(points));
   find("#correct-label").textContent = describeCorrect(points);
   find("#key").hidden = false;
+  const memory = recall(savedMemory(), run);
+  if (memory) {
+    colourBy.value = memory.by;
+    changeView((old) => ({ ...old, zoom: memory.zoom, x: memory.x, y: memory.y }));
+  }
   applyColours();
-  await lookForNews();
+  updateState();
+  await restoreSelection(run, points);
+}
+
+/**
+ * Shows the newest selection again, after a reload or in a reopened chat. The agent isn't told:
+ * nothing changed, and describe_selection finds the same one.
+ */
+async function restoreSelection(run: string, all: Points): Promise<void> {
+  const state = await fetchState(run).catch(() => undefined);
+  if (!state) return;
+  updateModes(state.failure_modes);
+  if (!state.selection || selected || drawing || superseded) return;
+  const { region } = state.selection;
+  if (region.kind === "polygon") {
+    selected = { kind: "shape", corners: region.points.map(([x, y]) => ({ x, y })) };
+  } else if (region.kind === "cluster") {
+    selected = { kind: "cluster", cluster: region.cluster_id };
+  }
+  showSaved(state.selection, all);
+  clearButton.disabled = false;
+  showMessage(
+    outcome,
+    region.kind === "rule"
+      ? "Your newest selection. It was made with a rule, so the map can't outline it."
+      : "Your newest selection, from before.",
+  );
+  draw();
 }
 
 let shownModes = "[]";
@@ -155,9 +248,15 @@ let shownModes = "[]";
  * while the user can see the list. If that fails, the next time comes soon.
  */
 async function lookForNews(): Promise<void> {
-  if (!runId || !points || !large() || document.hidden) return;
-  const modes = await fetchModes(runId).catch(() => undefined);
-  if (modes) updateModes(modes);
+  if (!runId || !points || failed || superseded || !large() || document.hidden) return;
+  let state: MapState;
+  try {
+    state = await fetchState(runId);
+  } catch (error) {
+    if (!explainFailure(error).canRetry) fail(error); // the run was deleted
+    return;
+  }
+  updateModes(state.failure_modes);
 }
 
 function updateModes(modes: Mode[]): void {
@@ -176,7 +275,8 @@ function updateModes(modes: Mode[]): void {
 }
 
 function showProgress(text: string): void {
-  main.dataset.state = "processing";
+  processing = true;
+  updateState();
   // Only when it changes, because a screen reader reads it out each time.
   if (numbers.textContent !== text) showMessage(numbers, text);
 }
@@ -204,11 +304,21 @@ function chooseTool(next: Tool): void {
 function select(marks: Marks | undefined): void {
   selected = marks;
   saved = undefined;
+  counting = marks !== undefined;
   saving.forget();
   showMessage(counts, marks ? "Counting…" : HINT);
   clearButton.disabled = !marks;
   askButton.hidden = true;
+  updateState();
   draw();
+}
+
+function showSaved(answer: Saved, all: Points): void {
+  saved = answer;
+  counting = false;
+  showMessage(counts, ...describeSaved(saved, all));
+  askButton.hidden = !hostSupport().messages;
+  updateState();
 }
 
 const HINT = "Draw around some points, or click to select the nearest cluster.";
@@ -218,7 +328,7 @@ const saving = newestOnly(({ run, region }: { run: string; region: Region }) =>
 
 /** Returns what to tell the user, or nothing if a newer selection took over. */
 async function finishGesture(gesture: Gesture): Promise<string | undefined> {
-  if (!runId || !points) return "The map has not loaded yet.";
+  if (!runId || !points || superseded) return "The map can't be used now.";
   if (gesture.kind === "nothing") return "That shape was too thin. Draw around some points.";
   if (gesture.kind === "shape") {
     select({ kind: "shape", corners: gesture.points.map(([x, y]) => ({ x, y })) });
@@ -231,15 +341,22 @@ async function finishGesture(gesture: Gesture): Promise<string | undefined> {
 }
 
 async function save(run: string, all: Points, region: Region): Promise<string | undefined> {
-  const answer = await saving.request({ run, region });
+  let answer: Saved | undefined;
+  try {
+    answer = await saving.request({ run, region });
+  } catch (error) {
+    if (!explainFailure(error).canRetry) {
+      fail(error); // the run was deleted
+      return undefined;
+    }
+    select(undefined); // nothing was saved, so nothing may look selected
+    throw error;
+  }
   if (!answer) return undefined;
-  saved = answer;
-  showMessage(counts, ...describeSaved(saved, all));
-  const { messages } = hostSupport();
-  askButton.hidden = !messages;
-  const told = await tellAgent(run, saved);
+  showSaved(answer, all);
+  const told = await tellAgent(run, answer);
   if (saved !== answer) return undefined; // cleared or replaced while the chat app was busy
-  if (!messages) return `To ask about them, type: "${QUESTION_TO_TYPE}"`;
+  if (!hostSupport().messages) return `To ask about them, type: "${QUESTION_TO_TYPE}"`;
   return told ? "The agent will see this with your next message." : "";
 }
 
@@ -248,7 +365,7 @@ async function save(run: string, all: Points, region: Region): Promise<string | 
  * and describe_selection finds the newest one by itself.
  */
 async function tellAgent(run: string, selection: Saved | undefined): Promise<boolean> {
-  if (!hostSupport().contextUpdates) return false;
+  if (superseded || !hostSupport().contextUpdates) return false;
   try {
     await updateContext(contextFor(run, selection));
     return true;
@@ -258,7 +375,7 @@ async function tellAgent(run: string, selection: Saved | undefined): Promise<boo
 }
 
 onClick(askButton, async () => {
-  if (!saved || !runId) return "Select something first.";
+  if (!saved || !runId || superseded) return "Select something first.";
   try {
     await postMessage(questionFor(runId, saved));
     return "Asked. The answer appears in the chat.";
@@ -274,13 +391,17 @@ onClick(fullscreenButton, async () => {
 });
 
 const zoomFromMiddle = (factor: number) =>
-  changeView((old) => zoomAt(old, { x: old.width / 2, y: old.height / 2 }, factor));
+  moveView((old) => zoomAt(old, { x: old.width / 2, y: old.height / 2 }, factor));
 find("#zoom-in").addEventListener("click", () => zoomFromMiddle(BUTTON_ZOOM));
 find("#zoom-out").addEventListener("click", () => zoomFromMiddle(1 / BUTTON_ZOOM));
 find("#reset").addEventListener("click", () =>
-  changeView(({ width, height }) => wholeMap(width, height)),
+  moveView(({ width, height }) => wholeMap(width, height)),
 );
-colourBy.addEventListener("change", applyColours);
+colourBy.addEventListener("change", () => {
+  applyColours();
+  keepMemory();
+});
+retryButton.addEventListener("click", () => runId && void load(runId));
 find("#lasso").addEventListener("click", () => chooseTool("lasso"));
 find("#pan").addEventListener("click", () => chooseTool("pan"));
 clearButton.addEventListener("click", () => {
@@ -292,12 +413,13 @@ clearButton.addEventListener("click", () => {
 const large = () => main.dataset.large === "true";
 addMapControls(canvas, {
   view: () => view,
-  change: changeView,
+  change: moveView,
   // The small preview has no lasso: a shape drawn there would be too rough to be useful.
   tool: () => (large() && points ? tool : "pan"),
   wheelZooms: large,
   onPath: (path) => {
     drawing = path && { kind: "path", corners: path };
+    updateState();
     draw();
   },
   onGesture: (gesture) => report(finishGesture(gesture)),
@@ -312,13 +434,14 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", dra
 setInterval(() => void lookForNews(), NEWS_MS);
 
 setTimeout(() => {
-  if (!runId && main.dataset.state === "loading") {
+  if (!runId && !failed) {
     fail("The chat app has not said which run to show. Ask to open the error map again.");
   }
 }, PATIENCE_MS);
 
 connect({
-  onRun: (run) => void open(run),
+  onRun: open,
+  onStamp: (stamp) => watchForNewer(stamp, supersede),
   onFailure: fail,
   onContext: () => setLarge(isLarge()),
-}).catch((error: unknown) => fail(`Could not connect to the chat app: ${String(error)}`));
+}).catch((error: unknown) => fail(error));
