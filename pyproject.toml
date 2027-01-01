@@ -39,7 +39,13 @@ only-include = ["src", "README.md", "CHANGELOG.md", "LICENSE"]
 packages = ["src/offdiagonal"]
 
 [dependency-groups]
-dev = ["hypothesis", "pyright", "pytest", "ruff"]
+dev = [
+    "hypothesis",
+    "markdown-it-py[linkify]>=4.4.0",
+    "pyright",
+    "pytest",
+    "ruff",
+]
 
 [tool.ruff]
 line-length = 100

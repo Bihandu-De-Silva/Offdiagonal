@@ -64,6 +64,7 @@ async def test_the_host_is_told_which_tools_exist_and_who_may_see_them() -> None
         "describe_selection",
         "test_hypothesis",
         "save_failure_mode",
+        "export_report",
         "report_host",
         "get_map_points",
         "save_selection",

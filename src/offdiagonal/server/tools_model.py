@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 import time
 from dataclasses import astuple
 from pathlib import Path
@@ -35,7 +34,7 @@ from offdiagonal.server.errors import (
     tool_error,
 )
 from offdiagonal.server.groups import find_group, read_rule, save_region
-from offdiagonal.server.host import AnyContext, can_ask, shows_views
+from offdiagonal.server.host import AnyContext, can_ask, may_share_text, shows_views
 from offdiagonal.server.tools_findings import FailureModeReport, list_modes
 
 RECENT_RUNS = 10
@@ -475,7 +474,7 @@ def describe_selection(
     rows = store.load_rows(run_id)
     split = store.load_split(run_id)
     group = find_group(store, run_id, selection.region, rows)
-    share_text = _may_share_text()
+    share_text = may_share_text()
     contrast = describe_group(rows, group, split.confirm, split.seed, examples if share_text else 0)
 
     report = SelectionReport(
@@ -496,12 +495,6 @@ def describe_selection(
     while len(report.model_dump_json(indent=2)) >= MAX_DESCRIPTION:
         report.untrusted_rows.pop()
     return report
-
-
-def _may_share_text() -> bool:
-    """On unless the user turned it off. A value we don't know is taken as off, to be safe."""
-    setting = os.environ.get("OFFDIAGONAL_SHARE_TEXT", "")
-    return setting.strip().lower() in ("", "true", "1", "yes", "on")
 
 
 def _group(tally: Tally) -> GroupReport:

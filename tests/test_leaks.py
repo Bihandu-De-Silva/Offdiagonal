@@ -11,6 +11,7 @@ parameters. If it doesn't, or if no call to the tool succeeds, the test fails an
 import csv
 import io
 import itertools
+import json
 import logging
 import re
 import sys
@@ -132,7 +133,8 @@ def make_inputs(setting: Setting) -> dict[str, list[Any]]:
         return {"field": name, "op": op, "value": value}
 
     # A test with one held-out row, whose result must not come out with the mode that names it.
-    test = store.record_test(run_id, "Lonely", "{}", "lonely", (1, 1, 119, 60), 0.5)
+    lonely_rule = json.dumps({"field": "text", "op": "contains", "value": f"{lonely * 7919}"})
+    test = store.record_test(run_id, "Lonely", lonely_rule, "lonely", (1, 1, 119, 60), 0.5)
     modes = [store.save_failure_mode(run_id, test.test_id, "Lonely", "", "low", "proposed")]
 
     return {
@@ -237,7 +239,7 @@ async def test_no_held_out_row_ever_comes_out(
         outputs, set[int]()
     )
     # The search does find marks: those of explore rows, in every place that shows rows.
-    for tool in ("get_run", "get_map_points", "describe_selection"):
+    for tool in ("get_run", "get_map_points", "describe_selection", "export_report"):
         assert marks(outputs[tool]), tool
 
 

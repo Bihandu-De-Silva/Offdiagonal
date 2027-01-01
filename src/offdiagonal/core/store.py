@@ -34,6 +34,7 @@ BUSY_TIMEOUT_SECONDS = 5  # how long a connection waits for another process to f
 STALE_AFTER = timedelta(seconds=60)  # without a heartbeat, a worker counts as gone after this
 START_PATIENCE = timedelta(seconds=30)  # how long a new worker may take to claim its run
 WORKER_LOG = "worker.log"
+REPORT = "report.md"
 SOURCE = "source"
 RUN_ID = re.compile(r"run_[0-9a-f]{16}")
 
@@ -641,6 +642,12 @@ class Store:
         with (self.run_folder(run_id) / "rows.parquet").open("rb") as file:
             table = pq.read_table(file, columns=list(columns) if columns else None)
         return table.to_pydict()
+
+    def save_report(self, run_id: str, text: str) -> Path:
+        """Write the report into the run's folder, and nowhere else. It replaces an earlier one."""
+        with self._replace_file(run_id, REPORT) as file:
+            file.write(text.encode("utf-8"))
+        return self.run_folder(run_id) / REPORT
 
     def save_arrays(self, run_id: str, name: str, arrays: Mapping[str, NDArray[Any]]) -> None:
         """Write arrays to <name>.npz in the run's folder."""

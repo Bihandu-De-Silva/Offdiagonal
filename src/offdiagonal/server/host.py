@@ -1,5 +1,9 @@
-"""What the chat app says it can do. Not every one shows views, or can ask the user something."""
+"""What the chat app says it can do, and what the user lets it have.
 
+Not every chat app shows views, or can ask the user something.
+"""
+
+import os
 from typing import Any
 
 from mcp.server.apps import EXTENSION_ID
@@ -20,3 +24,9 @@ def can_ask(ctx: AnyContext) -> bool:
     asking = capabilities.elicitation if capabilities else None
     # An empty declaration means forms. One that names only `url` can open links, not forms.
     return asking is not None and (asking.form is not None or asking.url is None)
+
+
+def may_share_text() -> bool:
+    """On unless the user turned it off. A value we don't know is taken as off, to be safe."""
+    setting = os.environ.get("OFFDIAGONAL_SHARE_TEXT", "")
+    return setting.strip().lower() in ("", "true", "1", "yes", "on")
