@@ -619,6 +619,7 @@ dependencies = [
     { name = "platformdirs" },
     { name = "pyarrow" },
     { name = "scikit-learn" },
+    { name = "scipy" },
     { name = "umap-learn" },
 ]
 
@@ -637,6 +638,7 @@ requires-dist = [
     { name = "platformdirs", specifier = ">=4.16.0" },
     { name = "pyarrow", specifier = ">=27.0.0" },
     { name = "scikit-learn", specifier = ">=1.10" },
+    { name = "scipy", specifier = ">=1.18" },
     { name = "umap-learn", specifier = ">=0.6.1" },
 ]
 
